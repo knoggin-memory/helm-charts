@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Pull requests for newer GitHub Actions, once a release is at least a week old.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

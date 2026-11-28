@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: Apache-2.0
+# Checks every pull request and every push to main. ci-ok is the one required check.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # helm lint --strict with each ci values file, under Helm 4 and the last Helm 3.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        helm: [helm, helm3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci-tools.sh "$HELM"
+        env:
+          HELM: ${{ matrix.helm }}
+      - name: Lint each values file
+        working-directory: charts/knoggin
+        run: |
+          for f in ci/*-values.yaml; do
+            echo "== $f"
+            helm lint --strict . -f "$f"
+          done
+
+  # The rendered chart against the API schemas of each Kubernetes minor it supports.
+  # HTTPRoute is a Gateway API resource, not part of Kubernetes, so it is skipped.
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        helm: [helm, helm3]
+        kubernetes: ["1.33.0", "1.34.0", "1.35.0", "1.36.0", "1.37.0"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci-tools.sh "$HELM" kubeconform
+        env:
+          HELM: ${{ matrix.helm }}
+      - name: Render each values file and check it
+        working-directory: charts/knoggin
+        env:
+          KUBE: ${{ matrix.kubernetes }}
+          # The schemas of yannh/kubernetes-json-schema at a fixed commit.
+          SCHEMAS: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/9e1cd3c3b22e6432cbc5615a5a930f8268f14bf1/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
+        run: |
+          for f in ci/*-values.yaml; do
+            echo "== $f"
+            helm template knoggin . -n knoggin --kube-version "$KUBE" -f "$f" |
+              kubeconform -strict -summary -kubernetes-version "$KUBE" -schema-location "$SCHEMAS" -skip HTTPRoute
+          done
+
+  # helm-unittest suites, and the admission policy's environment name pattern.
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci-tools.sh helm unittest
+      - run: helm unittest charts/knoggin
+      - run: scripts/check-policy-env.sh
+
+  # Values the chart must refuse, under Helm 4 and the last Helm 3.
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        helm: [helm, helm3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci-tools.sh "$HELM"
+        env:
+          HELM: ${{ matrix.helm }}
+      - run: scripts/check-schema.sh
+
+  # The version rules, and the chart packaged as a release would package it.
+  versions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci-tools.sh helm
+      - run: scripts/check-versions.sh
+      - run: helm package charts/knoggin --destination "$RUNNER_TEMP/dist"
+
+  # References to private notes, licence lines, and the shell scripts.
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/scan.sh
+      # The runner image has shellcheck.
+      - run: shellcheck scripts/*.sh
+
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci-tools.sh actionlint zizmor
+      - run: actionlint
+      # The token lets zizmor check that pinned commits belong to their actions.
+      - run: zizmor --format=github .github
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Every commit of a pull request is signed off.
+  sign-off:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check each commit for Signed-off-by
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for c in $(git rev-list "$BASE..$HEAD"); do
+            if ! git log -1 --format=%B "$c" | grep -q '^Signed-off-by: '; then
+              echo "::error::commit $c has no Signed-off-by line"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  # The one required check. A job skipped on purpose (sign-off on a push) counts as
+  # passed. Add new jobs to `needs`.
+  ci-ok:
+    if: always()
+    needs: [lint, render, unit, schema, versions, scan, workflows, sign-off]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            case "$r" in
+              success | skipped) ;;
+              *) echo "::error::a required job ended with: $r"; exit 1 ;;
+            esac
+          done
