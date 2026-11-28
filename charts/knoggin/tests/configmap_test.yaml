@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the router config
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+templates:
+  - configmap.yaml
+tests:
+  - it: holds no secret value, only paths under /run/secrets/knoggin
+    set:
+      keys.provider: key_file
+      state.backend: postgres
+    asserts:
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^\s*(secret|cert|key|token|postgres_url|web_client_secret|master_key|internal_secret)\s*=
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^web_client_secret_file = "/run/secrets/knoggin/web_client_secret"$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^postgres_url_file = "/run/secrets/knoggin/postgres_url"$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^master_key_file = "/run/secrets/knoggin/master_key"$
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: (?m)_file = "(?:[^/]|/(?:[^r]|r(?:[^u]|u(?:[^n]))))
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^key_file = "/run/secrets/knoggin/internal_key.pem"$
+
+  - it: renders numbers as whole numbers, even large ones
+    set:
+      containers: { memoryMib: 65536, poolTarget: 1000000, max: 2000000, idleSeconds: 86400, maxLifetimeHours: 720, startSeconds: 1800 }
+      users.cpu: { requestMillis: 16000, limitMillis: 16000 }
+    asserts:
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^\w+ = -?[0-9]+(\.[0-9]+|[eE][-+]?[0-9]+)
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^memory_mib = 65536$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^pool_target = 1000000$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^max = 2000000$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^cpu_request_millis = 16000$
+
+  - it: by default runs user pods on the cluster's default runtime with 100m reserved and a 1000m cap
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^runtime = ""$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^cpu_request_millis = 100$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^cpu_limit_millis = 1000$
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^(read_nodes|host_users|priority_class|node_selector|tolerations|image_pull_secrets) =
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^namespace = "knoggin-users"$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^image = "ghcr.io/knoggin-memory/knoggin@sha256:1{64}"$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^service_account = "knoggin-user"$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^router_url = "https://knoggin-internal.knoggin.svc:8443"$
+
+  - it: names gvisor as the runtime when users.runtimeClassName is gvisor
+    set:
+      users.runtimeClassName: gvisor
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^runtime = "gvisor"$
+
+  - it: drops the bucket credentials file without credentialsFromSecret
+    set:
+      storage.credentialsFromSecret: false
+    asserts:
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: credentials_file
+  - it: keeps the bucket credentials file by default
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^credentials_file = "/run/secrets/knoggin/s3_credentials"$
+
+  - it: renders the optional settings only when they are set
+    set:
+      state: { backend: dynamodb, dynamodbTable: knoggin-state, postgresLifecycleRole: knoggin_lifecycle }
+      keys: { provider: kms, kmsKeyId: arn:aws:kms:us-east-1:111122223333:key/abc }
+      storage: { provider: gcs, routerMayDelete: true }
+      users: { priorityClassName: knoggin-users, imagePullSecrets: [registry], hostUsers: false, readNodes: true }
+      metrics: { enabled: true, from: [{ namespaceSelector: {}, podSelector: {} }] }
+      auth.providerName: Example
+    asserts:
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^dynamodb_table = "knoggin-state"$' }
+      - notMatchRegex: { path: 'data["config.toml"]', pattern: postgres_url_file }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^postgres_lifecycle_role = "knoggin_lifecycle"$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^kms_key_id = "arn:aws:kms:us-east-1:111122223333:key/abc"$' }
+      - notMatchRegex: { path: 'data["config.toml"]', pattern: master_key_file }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^provider = "gcs"$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^router_may_delete = true$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^priority_class = "knoggin-users"$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^image_pull_secrets = \["registry"\]$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^host_users = false$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^read_nodes = true$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^\[metrics\]\nbind = "0.0.0.0:9091"$' }
+      - matchRegex: { path: 'data["config.toml"]', pattern: '(?m)^provider_name = "Example"$' }
+
+  - it: in namespace mode runs user pods in the release namespace
+    set:
+      installMode: namespace
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^namespace = "knoggin"$
+
+  - it: turns node selectors and tolerations into the launcher's items
+    set:
+      users.nodeSelector: { sandbox.gke.io/runtime: gvisor, pool: users }
+      users.tolerations:
+        - { key: sandbox.gke.io/runtime, operator: Equal, value: gvisor, effect: NoSchedule }
+        - { key: dedicated, operator: Exists, effect: NoExecute }
+        - { key: tier, value: memory, effect: PreferNoSchedule }
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^node_selector = \["pool=users","sandbox.gke.io/runtime=gvisor"\]$
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: (?m)^tolerations = \["sandbox.gke.io/runtime=gvisor:NoSchedule","dedicated:NoExecute","tier=memory:PreferNoSchedule"\]$
+
+  - it: refuses a toleration with tolerationSeconds
+    set:
+      users.tolerations: [{ key: a, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }]
+    asserts:
+      - failedTemplate:
+          errorPattern: has tolerationSeconds, which user pods cannot carry
+
+  - it: refuses a toleration with no key
+    set:
+      users.tolerations: [{ operator: Exists, effect: NoSchedule }]
+    asserts:
+      - failedTemplate:
+          errorPattern: has no key
+
+  - it: refuses a CPU limit below the request
+    set:
+      users.cpu: { requestMillis: 500, limitMillis: 200 }
+    asserts:
+      - failedTemplate:
+          errorMessage: users.cpu.limitMillis must be at least users.cpu.requestMillis
+
+  - it: refuses metrics without peers that may scrape them
+    set:
+      metrics.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: metrics.enabled needs metrics.from

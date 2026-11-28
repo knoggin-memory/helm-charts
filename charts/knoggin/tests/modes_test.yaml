@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the objects of each install mode
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+tests:
+  - it: cluster mode makes the users namespace, its quota, the admission policy and the default deny
+    asserts:
+      - hasDocuments: { count: 1 }
+        template: users-namespace.yaml
+      - containsDocument: { kind: Namespace, apiVersion: v1, name: knoggin-users }
+        template: users-namespace.yaml
+      - hasDocuments: { count: 1 }
+        template: users-quota.yaml
+      - hasDocuments: { count: 2 }
+        template: users-admission-policy.yaml
+      - containsDocument: { kind: ValidatingAdmissionPolicy, apiVersion: admissionregistration.k8s.io/v1, any: true }
+        template: users-admission-policy.yaml
+      - containsDocument: { kind: ValidatingAdmissionPolicyBinding, apiVersion: admissionregistration.k8s.io/v1, any: true }
+        template: users-admission-policy.yaml
+      - hasDocuments: { count: 2 }
+        template: users-networkpolicy.yaml
+      - containsDocument: { kind: NetworkPolicy, apiVersion: networking.k8s.io/v1, name: knoggin-default-deny, namespace: knoggin-users, any: true }
+        template: users-networkpolicy.yaml
+      - hasDocuments: { count: 0 }
+        template: node-reader-rbac.yaml
+
+  - it: cluster mode puts the user objects in the users namespace and the rest in the release namespace
+    asserts:
+      - equal: { path: metadata.namespace, value: knoggin-users }
+        template: users-serviceaccount.yaml
+      - equal: { path: metadata.namespace, value: knoggin-users }
+        template: users-rbac.yaml
+      - equal: { path: metadata.namespace, value: knoggin-users }
+        template: users-networkpolicy.yaml
+      - equal: { path: metadata.namespace, value: knoggin-users }
+        template: users-quota.yaml
+      - equal: { path: metadata.namespace, value: knoggin-users }
+        template: tests/isolation.yaml
+      - equal: { path: metadata.namespace, value: knoggin }
+        template: router-deployment.yaml
+      - equal: { path: "subjects[0].namespace", value: knoggin }
+        template: users-rbac.yaml
+        documentIndex: 1
+
+  - it: cluster mode can use a users namespace made by the operator
+    set:
+      users.namespace: { create: false, name: memory-users }
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: users-namespace.yaml
+      - equal: { path: metadata.namespace, value: memory-users }
+        template: users-serviceaccount.yaml
+      - equal:
+          path: spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
+          value: memory-users
+        template: users-admission-policy.yaml
+        documentIndex: 1
+
+  - it: cluster mode with node reads adds the node reader, and nothing else cluster-wide
+    set:
+      users.readNodes: true
+    asserts:
+      - hasDocuments: { count: 2 }
+        template: node-reader-rbac.yaml
+      - equal: { path: "rules", value: [{ apiGroups: [""], resources: [nodes], verbs: [get] }] }
+        template: node-reader-rbac.yaml
+        documentIndex: 0
+      - equal: { path: metadata.name, value: knoggin-knoggin-node-reader }
+        template: node-reader-rbac.yaml
+
+  - it: namespace mode makes no namespace, quota, admission policy, default deny or cluster-wide object
+    set:
+      installMode: namespace
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: users-namespace.yaml
+      - hasDocuments: { count: 0 }
+        template: users-quota.yaml
+      - hasDocuments: { count: 0 }
+        template: users-admission-policy.yaml
+      - hasDocuments: { count: 0 }
+        template: node-reader-rbac.yaml
+      - hasDocuments: { count: 1 }
+        template: users-networkpolicy.yaml
+      - notEqual: { path: metadata.name, value: knoggin-default-deny }
+        template: users-networkpolicy.yaml
+
+  - it: namespace mode puts every object in the release namespace
+    set:
+      installMode: namespace
+      admin.args: [admin, selftest]
+    templates:
+      - configmap.yaml
+      - router-deployment.yaml
+      - router-serviceaccount.yaml
+      - router-service.yaml
+      - internal-service.yaml
+      - router-pdb.yaml
+      - router-networkpolicy.yaml
+      - lifecycle-cronjob.yaml
+      - lifecycle-serviceaccount.yaml
+      - lifecycle-networkpolicy.yaml
+      - users-serviceaccount.yaml
+      - users-rbac.yaml
+      - users-networkpolicy.yaml
+      - admin-job.yaml
+      - pre-delete-hook.yaml
+      - tests/isolation.yaml
+    asserts:
+      - equal: { path: metadata.namespace, value: knoggin }
+
+  - it: names start with the release name when it holds knoggin
+    release:
+      name: memory
+    asserts:
+      - equal: { path: metadata.name, value: memory-knoggin-router }
+        template: router-deployment.yaml
+      - equal: { path: metadata.name, value: memory-knoggin-internal }
+        template: internal-service.yaml
+      - equal: { path: metadata.name, value: memory-knoggin-lifecycle }
+        template: lifecycle-cronjob.yaml
+      - equal: { path: metadata.name, value: memory-knoggin-user }
+        template: users-serviceaccount.yaml
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: memory
+        template: router-deployment.yaml

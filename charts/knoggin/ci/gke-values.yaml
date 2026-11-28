@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# Rendered only: a typical GKE install with gVisor, Cloud KMS, GCS and a database proxy
+# beside the routers and the lifecycle job.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+server:
+  publicUrl: https://memory.example.com
+auth:
+  issuer: https://auth.example.com
+  webClientId: knoggin-web
+  adminSubjects: [user_admin]
+state:
+  postgresLifecycleRole: knoggin_lifecycle
+keys:
+  provider: cloud_kms
+  cloudKmsKey: projects/example/locations/us-central1/keyRings/knoggin/cryptoKeys/master
+storage:
+  provider: gcs
+  bucket: knoggin-snapshots
+  credentialsFromSecret: false
+secrets:
+  existingSecret: knoggin
+  existingLifecycleSecret: knoggin-lifecycle
+users:
+  runtimeClassName: gvisor
+  nodeSelector:
+    sandbox.gke.io/runtime: gvisor
+  tolerations:
+    - key: sandbox.gke.io/runtime
+      operator: Equal
+      value: gvisor
+      effect: NoSchedule
+router:
+  serviceAccount:
+    annotations:
+      iam.gke.io/gcp-service-account: knoggin-router@example.iam.gserviceaccount.com
+  sidecars:
+    - name: database-proxy
+      image: gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      args: ["--private-ip", "--port=5432", "example:us-central1:knoggin"]
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: ["ALL"] }
+lifecycle:
+  serviceAccount:
+    annotations:
+      iam.gke.io/gcp-service-account: knoggin-lifecycle@example.iam.gserviceaccount.com
+  sidecars:
+    - name: database-proxy
+      image: gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      args: ["--private-ip", "--port=5432", "example:us-central1:knoggin"]
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: ["ALL"] }
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: external
+      namespace: gateways
+  hostnames: [memory.example.com]

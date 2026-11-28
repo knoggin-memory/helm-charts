@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the routers' rights
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+tests:
+  - it: the Role allows exactly pods create, get, list, delete and secrets create
+    template: users-rbac.yaml
+    documentIndex: 0
+    asserts: &role
+      - equal:
+          path: rules
+          value:
+            - { apiGroups: [""], resources: [pods], verbs: [create, get, list, delete] }
+            - { apiGroups: [""], resources: [secrets], verbs: [create] }
+
+  - it: the same Role in namespace mode, in the release namespace
+    template: users-rbac.yaml
+    documentIndex: 0
+    set:
+      installMode: namespace
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - { apiGroups: [""], resources: [pods], verbs: [create, get, list, delete] }
+            - { apiGroups: [""], resources: [secrets], verbs: [create] }
+      - equal: { path: metadata.namespace, value: knoggin }
+
+  - it: binds the Role to the router service account only
+    template: users-rbac.yaml
+    documentIndex: 1
+    asserts:
+      - equal: { path: roleRef, value: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: knoggin-router } }
+      - equal: { path: subjects, value: [{ kind: ServiceAccount, name: knoggin-router, namespace: knoggin }] }
+
+  - it: the router service account carries the annotations for cloud identity
+    template: router-serviceaccount.yaml
+    set:
+      router.serviceAccount.annotations: { eks.amazonaws.com/role-arn: "arn:aws:iam::111122223333:role/knoggin" }
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value: { eks.amazonaws.com/role-arn: "arn:aws:iam::111122223333:role/knoggin" }

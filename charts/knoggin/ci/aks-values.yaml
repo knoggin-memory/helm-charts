@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Rendered only: a typical AKS install with Kata isolation and an S3-compatible store.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+server:
+  publicUrl: https://memory.example.com
+auth:
+  issuer: https://auth.example.com
+  webClientId: knoggin-web
+  adminSubjects: [user_admin]
+storage:
+  bucket: knoggin-snapshots
+  endpointUrl: https://objects.example.com
+  region: us-east-1
+secrets:
+  existingSecret: knoggin
+  existingLifecycleSecret: knoggin-lifecycle
+users:
+  runtimeClassName: kata-vm-isolation
+metrics:
+  enabled: true
+  from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+networkPolicy:
+  routerEgress:
+    restrict: true
+    to:
+      - to:
+          - ipBlock: { cidr: 10.0.0.0/8 }
+        ports:
+          - { port: 443, protocol: TCP }
+          - { port: 5432, protocol: TCP }

@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: values the chart refuses
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+templates:
+  - configmap.yaml
+tests:
+  - it: accepts the required values
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: refuses a tag instead of a digest
+    set:
+      image.digest: "0.1.0"
+    asserts:
+      - failedTemplate: { errorPattern: "image.digest" }
+
+  - it: refuses an install without a digest
+    set:
+      image.digest: ""
+    asserts:
+      - failedTemplate: { errorPattern: "image.digest" }
+
+  - it: refuses an unknown key
+    set:
+      router.replicaCount: 3
+    asserts:
+      - failedTemplate: { errorPattern: "replicaCount" }
+
+  - it: refuses an unknown key at the top
+    set:
+      podSecurityContext: {}
+    asserts:
+      - failedTemplate: { errorPattern: "podSecurityContext" }
+
+  - it: refuses an empty public address
+    set:
+      server.publicUrl: ""
+    asserts:
+      - failedTemplate: { errorPattern: "publicUrl" }
+
+  - it: refuses an empty issuer
+    set:
+      auth.issuer: ""
+    asserts:
+      - failedTemplate: { errorPattern: "issuer" }
+
+  - it: refuses an empty web client ID
+    set:
+      auth.webClientId: ""
+    asserts:
+      - failedTemplate: { errorPattern: "webClientId" }
+
+  - it: refuses an empty bucket
+    set:
+      storage.bucket: ""
+    asserts:
+      - failedTemplate: { errorPattern: "bucket" }
+
+  - it: refuses an empty Secret name
+    set:
+      secrets.existingSecret: ""
+    asserts:
+      - failedTemplate: { errorPattern: "existingSecret" }
+
+  - it: refuses an empty lifecycle Secret name
+    set:
+      secrets.existingLifecycleSecret: ""
+    asserts:
+      - failedTemplate: { errorPattern: "existingLifecycleSecret" }
+
+  - it: refuses an unknown install mode
+    set:
+      installMode: cluster-admin
+    asserts:
+      - failedTemplate: { errorPattern: "installMode" }
+
+  - it: refuses a runtime class that is not a DNS label
+    set:
+      users.runtimeClassName: gVisor
+    asserts:
+      - failedTemplate: { errorPattern: "runtimeClassName" }
+
+  - it: refuses node reads in namespace mode
+    set:
+      installMode: namespace
+      users.readNodes: true
+    asserts:
+      - failedTemplate:
+          errorMessage: 'installMode "namespace" cannot use users.readNodes: it needs a cluster-wide right'
+
+  - it: refuses a users namespace name in namespace mode
+    set:
+      installMode: namespace
+      users.namespace.name: memory-users
+    asserts:
+      - failedTemplate:
+          errorMessage: 'installMode "namespace" runs user pods in the release namespace; remove users.namespace.name'

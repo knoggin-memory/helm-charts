@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: pod security
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+set:
+  admin.args: [admin, selftest]
+tests:
+  - it: labels the users namespace restricted for enforce, audit and warn
+    template: users-namespace.yaml
+    asserts:
+      - equal:
+          path: metadata.labels["pod-security.kubernetes.io/enforce"]
+          value: restricted
+      - equal:
+          path: metadata.labels["pod-security.kubernetes.io/audit"]
+          value: restricted
+      - equal:
+          path: metadata.labels["pod-security.kubernetes.io/warn"]
+          value: restricted
+
+  - it: the router pods meet restricted
+    template: router-deployment.yaml
+    asserts: &workload
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: spec.template.spec.securityContext.fsGroup, value: 65532 }
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - equal: { path: "spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation", value: false }
+      - equal: { path: "spec.template.spec.containers[0].securityContext.privileged", value: false }
+      - equal: { path: "spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem", value: true }
+      - equal: { path: "spec.template.spec.containers[0].securityContext.capabilities", value: { drop: [ALL] } }
+      - notExists: { path: spec.template.spec.hostNetwork }
+      - notExists: { path: spec.template.spec.hostPID }
+      - notExists: { path: spec.template.spec.hostIPC }
+
+  - it: the admin Job meets restricted
+    template: admin-job.yaml
+    asserts: *workload
+
+  - it: the uninstall hook meets restricted
+    template: pre-delete-hook.yaml
+    asserts: *workload
+
+  - it: the lifecycle pods meet restricted
+    template: lifecycle-cronjob.yaml
+    asserts:
+      - equal: { path: spec.jobTemplate.spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.jobTemplate.spec.template.spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: spec.jobTemplate.spec.template.spec.securityContext.fsGroup, value: 65532 }
+      - equal: { path: spec.jobTemplate.spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - equal: { path: "spec.jobTemplate.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation", value: false }
+      - equal: { path: "spec.jobTemplate.spec.template.spec.containers[0].securityContext.privileged", value: false }
+      - equal: { path: "spec.jobTemplate.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem", value: true }
+      - equal: { path: "spec.jobTemplate.spec.template.spec.containers[0].securityContext.capabilities", value: { drop: [ALL] } }
+      - equal: { path: spec.jobTemplate.spec.template.spec.automountServiceAccountToken, value: false }
+
+  - it: the helm test probe meets restricted and mounts no token
+    template: tests/isolation.yaml
+    asserts:
+      - equal: { path: spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - equal: { path: "spec.containers[0].securityContext.allowPrivilegeEscalation", value: false }
+      - equal: { path: "spec.containers[0].securityContext.readOnlyRootFilesystem", value: true }
+      - equal: { path: "spec.containers[0].securityContext.capabilities", value: { drop: [ALL] } }
+      - equal: { path: spec.automountServiceAccountToken, value: false }
+      - notExists: { path: spec.volumes }
+
+  - it: mounts the Secrets read-only with mode 0440
+    template: router-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: secrets, secret: { secretName: knoggin, defaultMode: 0440 } }
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: { name: secrets, mountPath: /run/secrets/knoggin, readOnly: true }
+
+  - it: the lifecycle job mounts its own Secret, not the router's
+    template: lifecycle-cronjob.yaml
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content: { name: secrets, secret: { secretName: knoggin-lifecycle, defaultMode: 0440 } }
+
+  - it: user and lifecycle service accounts mount no token
+    asserts:
+      - equal: { path: automountServiceAccountToken, value: false }
+        template: users-serviceaccount.yaml
+      - equal: { path: automountServiceAccountToken, value: false }
+        template: lifecycle-serviceaccount.yaml

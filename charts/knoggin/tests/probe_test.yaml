@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the helm test probe
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+templates:
+  - tests/isolation.yaml
+tests:
+  - it: is a test hook in the users namespace, fenced like a user pod
+    asserts:
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: test }
+      - equal: { path: 'metadata.annotations["helm.sh/hook-delete-policy"]', value: "before-hook-creation,hook-succeeded" }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: isolation-probe }
+      - equal: { path: metadata.namespace, value: knoggin-users }
+      - equal: { path: spec.serviceAccountName, value: knoggin-user }
+      - equal: { path: "spec.containers[0].image", value: "busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec" }
+      - equal: { path: spec.restartPolicy, value: Never }
+
+  - it: runs checks 10 to 15 in cluster mode, and not the Service checks
+    asserts:
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'fail 10 ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'KUBERNETES_SERVICE_HOST.*fail 11 ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'nslookup kubernetes.default.svc.*fail 12 ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: '"\$dns" 53 && fail 12 ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: '"\$HOST_IP" 10250 && fail 13 ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'reach 169.254.169.254 80 && fail 14 ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'reach 1.1.1.1 443 && fail 15 ' }
+      - notMatchRegex: { path: "spec.containers[0].args[0]", pattern: 'fail 1[67] ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'nc -z -w 2 ' }
+
+  - it: in namespace mode also checks the router Services
+    set:
+      installMode: namespace
+    asserts:
+      - equal: { path: metadata.namespace, value: knoggin }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'router=\$\(printenv KNOGGIN_ROUTER_SERVICE_HOST\)' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'reach "\$router" 8080 && fail 16 ' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'internal=\$\(printenv KNOGGIN_INTERNAL_SERVICE_HOST\)' }
+      - matchRegex: { path: "spec.containers[0].args[0]", pattern: 'reach "\$internal" 8443 \|\| fail 17 ' }
+
+  - it: learns its node's address from the downward API
+    asserts:
+      - contains:
+          path: spec.containers[0].env
+          content: { name: HOST_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }

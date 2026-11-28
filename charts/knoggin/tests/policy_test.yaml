@@ -1,0 +1,211 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the admission policy for user pods
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+templates:
+  - users-admission-policy.yaml
+tests:
+  - it: denies, and fails closed, for CREATE and UPDATE of pods but not their subresources
+    documentIndex: 0
+    asserts:
+      - equal: { path: spec.failurePolicy, value: Fail }
+      - equal:
+          path: spec.matchConstraints.resourceRules
+          value: [{ apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }]
+
+  - it: binds to the users namespace only, and denies
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.validationActions, value: [Deny] }
+      - equal: { path: spec.policyName, value: knoggin-knoggin-users }
+      - equal:
+          path: spec.matchResources.namespaceSelector
+          value: { matchLabels: { kubernetes.io/metadata.name: knoggin-users } }
+
+  - it: lets environment names through only when they are KNOGGIN_ settings
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.variables
+          content: { name: envName, expression: "'^KNOGGIN_[A-Z0-9_]+$'" }
+
+  - it: holds each rule for user pods, for updates and for other pods
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || request.userInfo.username == \"system:serviceaccount:knoggin:knoggin-router\""
+            message: "only the routers may create user pods"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || size(object.spec.containers) == 1"
+            message: "a user pod has exactly one container"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || size(object.spec.?initContainers.orValue([])) == 0"
+            message: "a user pod has no init containers"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || size(object.spec.?ephemeralContainers.orValue([])) == 0"
+            message: "a user pod has no ephemeral containers"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || size(object.spec.?volumes.orValue([])) == 0"
+            message: "a user pod has no volumes"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, size(c.?envFrom.orValue([])) == 0)"
+            message: "a user pod has no envFrom"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.image.matches(\"^ghcr\\\\.io/knoggin-memory/knoggin@sha256:[a-f0-9]{64}$\"))"
+            message: "a user pod runs the release's image, by digest"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?env.orValue([]).all(e, e.name.matches(variables.envName)))"
+            message: "a user pod's environment names are KNOGGIN_ settings"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?env.orValue([]).all(e, !has(e.valueFrom) || (has(e.valueFrom.secretKeyRef) && !has(e.valueFrom.configMapKeyRef) && !has(e.valueFrom.fieldRef) && !has(e.valueFrom.resourceFieldRef) && e.valueFrom.secretKeyRef.name == object.metadata.name)))"
+            message: "a user pod reads only its own launch Secret"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?serviceAccountName.orValue('') == \"knoggin-user\""
+            message: "a user pod runs as the user service account"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?automountServiceAccountToken.orValue(true) == false"
+            message: "a user pod mounts no service account token"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?dnsPolicy.orValue('') == 'None'"
+            message: "a user pod has no DNS"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?restartPolicy.orValue('') == 'Never'"
+            message: "a user pod is never restarted"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || (!object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false))"
+            message: "a user pod shares no host namespace"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0))"
+            message: "a user pod has no host ports"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || !has(object.spec.runtimeClassName)"
+            message: "a user pod uses the cluster's default runtime"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || (object.spec.?securityContext.?runAsNonRoot.orValue(false) == true && object.spec.?securityContext.?runAsUser.orValue(0) == 65532 && object.spec.?securityContext.?runAsGroup.orValue(0) == 65532 && object.spec.?securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault')"
+            message: "a user pod runs as 65532:65532, non-root, with the runtime's default seccomp profile"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?privileged.orValue(true) == false && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false && c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true && c.?securityContext.?capabilities.?drop.orValue([]) == ['ALL'] && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)"
+            message: "a user pod's container is unprivileged, read-only, and drops every capability"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].orValue('') != '' && c.?resources.?requests[?'memory'].orValue('') == c.?resources.?limits[?'memory'].orValue(''))"
+            message: "a user pod's memory request equals its limit"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "variables.create || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
+            message: "a pod's images do not change"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.create || variables.user || variables.containers.all(c, c.?env.orValue([]).all(e, !e.?valueFrom.?secretKeyRef.hasValue()) && c.?envFrom.orValue([]).all(f, !has(f.secretRef)))"
+            message: "only user pods may read a Secret here"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.create || variables.user || object.spec.?volumes.orValue([]).all(v, !has(v.secret) && v.?projected.?sources.orValue([]).all(s, !has(s.secret) && !has(s.serviceAccountToken)))"
+            message: "no other pod here may mount a Secret or a service account token"
+      - lengthEqual: { path: spec.validations, count: 22 }
+  - it: with no runtime class, requires the field to be unset
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || !has(object.spec.runtimeClassName)"
+            message: "a user pod uses the cluster's default runtime"
+
+  - it: with gvisor, requires gvisor
+    documentIndex: 0
+    set:
+      users.runtimeClassName: gvisor
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?runtimeClassName.orValue('') == \"gvisor\""
+            message: "a user pod runs with the runtime class gvisor"
+      - notContains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || !has(object.spec.runtimeClassName)"
+            message: "a user pod uses the cluster's default runtime"
+
+  - it: with hostUsers false, requires user namespaces
+    documentIndex: 0
+    set:
+      users.hostUsers: false
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?hostUsers.orValue(true) == false"
+            message: "a user pod runs in its own user namespace"
+
+  - it: escapes the image repository in the image rule
+    documentIndex: 0
+    set:
+      image.repository: registry.example.com:5000/team/knoggin
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.image.matches(\"^registry\\\\.example\\\\.com:5000/team/knoggin@sha256:[a-f0-9]{64}$\"))"
+            message: "a user pod runs the release's image, by digest"
+
+  - it: names the requester and the service accounts of this release
+    documentIndex: 0
+    release:
+      name: memory
+      namespace: apps
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || request.userInfo.username == \"system:serviceaccount:apps:memory-knoggin-router\""
+            message: "only the routers may create user pods"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?serviceAccountName.orValue('') == \"memory-knoggin-user\""
+            message: "a user pod runs as the user service account"

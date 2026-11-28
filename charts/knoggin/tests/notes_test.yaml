@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the install notes
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+templates:
+  - NOTES.txt
+tests:
+  - it: tells the installer to run helm test after every install and upgrade
+    asserts:
+      - matchRegexRaw:
+          pattern: helm test knoggin -n knoggin
+      - matchRegexRaw:
+          pattern: A failure means user pods are not fenced off the network
+      - notMatchRegexRaw:
+          pattern: pod-security.kubernetes.io/enforce
+
+  - it: in namespace mode gives the Pod Security labels to set
+    set:
+      installMode: namespace
+    asserts:
+      - matchRegexRaw:
+          pattern: kubectl label namespace knoggin pod-security.kubernetes.io/enforce=restricted
+
+  - it: with a users namespace made by the operator gives its Pod Security labels
+    set:
+      users.namespace: { create: false, name: memory-users }
+    asserts:
+      - matchRegexRaw:
+          pattern: kubectl label namespace memory-users pod-security.kubernetes.io/enforce=restricted
