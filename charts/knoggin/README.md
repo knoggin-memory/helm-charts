@@ -190,8 +190,11 @@ not rewrite paths: access tokens are bound to that address.
 
 Where the cluster changes pods on its own, mirror it in the values:
 
-- A RuntimeClass with scheduling rules (such as gVisor on GKE) adds its node selector and
-  tolerations to user pods; that is allowed.
+- A RuntimeClass with scheduling rules (such as gVisor on GKE), or GKE Autopilot, adds
+  node selector entries and a matching toleration for each to user pods; that is
+  allowed. Any other toleration must be in `users.tolerations`, apart from the two timed
+  ones the API server adds to every pod. No node selector may name one node
+  (`kubernetes.io/hostname`) or a node role.
 - A cluster-wide default PriorityClass is allowed when `users.priorityClassName` is
   empty, unless its name starts with `system-`.
 - GKE Autopilot may lower a pod's CPU limit to its request; the admission policy allows
@@ -239,9 +242,10 @@ release name does not contain `knoggin`.
   Secret does not: run `kubectl -n <namespace> rollout restart deploy/<name>-router`.
 - A change to the image, the memory, the CPU or the runtime class moves the warm pool to
   the new shape; running user pods keep theirs until they park.
-- When the image repository or the runtime class changes, or the CPU limit goes down,
-  pods the old routers launch no longer fit the new admission policy: their launches
-  pause (one try a minute) until the rolling update has replaced them. Running pods are not touched.
+- When the image repository or the runtime class changes, or the CPU limit or the
+  memory goes down, pods the old routers launch no longer fit the new admission
+  policy: their launches pause (one try a minute) until the rolling update has replaced
+  them. Running pods are not touched.
 
 ## Admin commands
 

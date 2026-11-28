@@ -426,3 +426,10 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: needs an effect
+
+  - it: refuses users.nodeSelector that picks one node
+    set:
+      users.nodeSelector: { kubernetes.io/hostname: node-1 }
+    asserts:
+      - failedTemplate:
+          errorMessage: "users.nodeSelector: kubernetes.io/hostname would pick one node or a node role"

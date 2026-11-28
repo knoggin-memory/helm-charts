@@ -155,6 +155,11 @@ so it calls this once. */ -}}
 
 {{- /* users.nodeSelector as the launcher's key=value items, in key order. */ -}}
 {{- define "knoggin.nodeSelectorItems" -}}
+{{- range $k, $_ := .Values.users.nodeSelector -}}
+{{- if or (eq $k "kubernetes.io/hostname") (hasPrefix "node-role.kubernetes.io/" $k) -}}
+{{- fail (printf "users.nodeSelector: %s would pick one node or a node role" $k) -}}
+{{- end -}}
+{{- end -}}
 {{- $items := list -}}
 {{- range $k := keys .Values.users.nodeSelector | sortAlpha -}}
 {{- $items = append $items (printf "%s=%v" $k (index $.Values.users.nodeSelector $k)) -}}

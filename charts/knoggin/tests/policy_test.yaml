@@ -138,18 +138,23 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].orValue('') != '' && c.?resources.?requests[?'memory'].orValue('') == c.?resources.?limits[?'memory'].orValue(''))"
-            message: "a user pod's memory request equals its limit"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).sign() == 1 && quantity(c.resources.limits['memory']).compareTo(quantity(\"1536Mi\")) <= 0)"
+            message: "a user pod's memory request equals its limit, which is above 0 and at most 1536Mi"
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1000m\")) <= 0)"
-            message: "a user pod has a CPU limit of at most 1000m"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).sign() == 1 && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1000m\")) <= 0)"
+            message: "a user pod has a CPU limit above 0 and at most 1000m"
       - contains:
           path: spec.validations
           content:
             expression: "!variables.userCreate || (!has(object.spec.nodeName) && !has(object.spec.affinity) && object.spec.?schedulerName.orValue('default-scheduler') == 'default-scheduler')"
             message: "a user pod names no node, no affinity and no other scheduler"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?nodeSelector.orValue({}).all(k, k != 'kubernetes.io/hostname' && !k.startsWith('node-role.kubernetes.io/'))"
+            message: "a user pod's node selector picks no single node and no node role"
       - contains:
           path: spec.validations
           content:
@@ -160,6 +165,11 @@ tests:
           content:
             expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, !t.?key.orValue('').startsWith('node-role.kubernetes.io/') && t.?key.orValue('') != 'CriticalAddonsOnly' && !(t.?key.orValue('') == '' && t.?operator.orValue('Equal') == 'Exists'))"
             message: "a user pod tolerates no control-plane or system taint, and not every taint"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, (t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute' && has(t.tolerationSeconds)) || (has(t.key) && t.?operator.orValue('Equal') == 'Equal' && object.spec.?nodeSelector[?t.key].hasValue() && object.spec.nodeSelector[t.key] == t.?value.orValue('')))"
+            message: "a user pod tolerates only users.tolerations, the API server's two timed defaults, and taints its own node selector names"
       - contains:
           path: spec.validations
           content:
@@ -180,7 +190,7 @@ tests:
           content:
             expression: "!variables.create || variables.user || object.spec.?volumes.orValue([]).all(v, !has(v.secret) && v.?projected.?sources.orValue([]).all(s, !has(s.secret) && !has(s.serviceAccountToken)))"
             message: "no other pod here may mount a Secret or a service account token"
-      - lengthEqual: { path: spec.validations, count: 29 }
+      - lengthEqual: { path: spec.validations, count: 31 }
 
   - it: with no runtime class, requires the field to be unset
     documentIndex: 0
@@ -296,16 +306,42 @@ tests:
             expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
             message: "a user pod has no system priority class"
 
-  - it: bounds the CPU limit by users.cpu.limitMillis and requires one
+  - it: bounds CPU and memory above zero and by the users values
     documentIndex: 0
     set:
       users.cpu.limitMillis: 1500
+      containers.memoryMib: 2048
     asserts:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1500m\")) <= 0)"
-            message: "a user pod has a CPU limit of at most 1500m"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).sign() == 1 && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1500m\")) <= 0)"
+            message: "a user pod has a CPU limit above 0 and at most 1500m"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).sign() == 1 && quantity(c.resources.limits['memory']).compareTo(quantity(\"2048Mi\")) <= 0)"
+            message: "a user pod's memory request equals its limit, which is above 0 and at most 2048Mi"
+
+  - it: allows only configured tolerations, the timed defaults, and tolerations of the pod's own node selector
+    documentIndex: 0
+    set:
+      users.tolerations: [{ key: pool, value: users, effect: NoSchedule }]
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, (t.?key.orValue('') == \"pool\" && t.?operator.orValue('Equal') == \"Equal\" && t.?value.orValue('') == \"users\" && t.?effect.orValue('') == \"NoSchedule\" && !has(t.tolerationSeconds)) || (t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute' && has(t.tolerationSeconds)) || (has(t.key) && t.?operator.orValue('Equal') == 'Equal' && object.spec.?nodeSelector[?t.key].hasValue() && object.spec.nodeSelector[t.key] == t.?value.orValue('')))"
+            message: "a user pod tolerates only users.tolerations, the API server's two timed defaults, and taints its own node selector names"
+
+  - it: refuses a node selector that picks one node or a node role
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?nodeSelector.orValue({}).all(k, k != 'kubernetes.io/hostname' && !k.startsWith('node-role.kubernetes.io/'))"
+            message: "a user pod's node selector picks no single node and no node role"
 
   - it: without users.priorityClassName allows the cluster's default class but no system class
     documentIndex: 0

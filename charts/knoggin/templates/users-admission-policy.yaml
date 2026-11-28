@@ -7,6 +7,11 @@
 {{- $u := .Values.users }}
 {{- /* Each configured toleration as a CEL test on one pod toleration `t`. */}}
 {{- $tolerations := list }}
+{{- /* The two the API server adds to every pod, always with tolerationSeconds, and an
+Equal toleration for an entry of the pod's own node selector, as a RuntimeClass or GKE
+Autopilot adds them. */}}
+{{- $defaultTolerations := "(t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute' && has(t.tolerationSeconds))" }}
+{{- $selectorTolerations := "(has(t.key) && t.?operator.orValue('Equal') == 'Equal' && object.spec.?nodeSelector[?t.key].hasValue() && object.spec.nodeSelector[t.key] == t.?value.orValue(''))" }}
 {{- range $u.tolerations }}
 {{- $op := default "Equal" .operator }}
 {{- $tolerations = append $tolerations (printf "(t.?key.orValue('') == %s && t.?operator.orValue('Equal') == %s && t.?value.orValue('') == %s && t.?effect.orValue('') == %s && !has(t.tolerationSeconds))" (quote .key) (quote $op) (quote (toString (default "" .value))) (quote .effect)) }}
@@ -94,17 +99,19 @@ spec:
       message: "a user pod's container keeps the pod's user, group and profiles"
     - expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?privileged.orValue(true) == false && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false && c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true && c.?securityContext.?capabilities.?drop.orValue([]) == ['ALL'] && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)"
       message: "a user pod's container is unprivileged, cannot gain privileges, has a read-only root, and drops every capability"
-    - expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].orValue('') != '' && c.?resources.?requests[?'memory'].orValue('') == c.?resources.?limits[?'memory'].orValue(''))"
-      message: "a user pod's memory request equals its limit"
+    # A zero request or limit means no bound at all, so both must be above zero.
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).sign() == 1 && quantity(c.resources.limits['memory']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dMi" (int .Values.containers.memoryMib))) | quote }}
+      message: {{ printf "a user pod's memory request equals its limit, which is above 0 and at most %dMi" (int .Values.containers.memoryMib) | quote }}
     # At most, not equal: some clusters (GKE Autopilot) lower the limit to the request.
-    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
-      message: {{ printf "a user pod has a CPU limit of at most %dm" (int $u.cpu.limitMillis) | quote }}
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).sign() == 1 && quantity(c.resources.limits['cpu']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
+      message: {{ printf "a user pod has a CPU limit above 0 and at most %dm" (int $u.cpu.limitMillis) | quote }}
     # Where user pods run comes from the chart. The cluster may add node selector entries
-    # and tolerations of its own (a RuntimeClass, GKE Autopilot), so those are allowed
-    # beyond the chart's, except tolerations that would place a pod on control-plane or
-    # system nodes, or on every node.
+    # of its own (a RuntimeClass, GKE Autopilot), with a matching toleration for each, so
+    # those are allowed beyond the chart's; nothing may pick one node or a node role.
     - expression: "!variables.userCreate || (!has(object.spec.nodeName) && !has(object.spec.affinity) && object.spec.?schedulerName.orValue('default-scheduler') == 'default-scheduler')"
       message: "a user pod names no node, no affinity and no other scheduler"
+    - expression: "!variables.userCreate || object.spec.?nodeSelector.orValue({}).all(k, k != 'kubernetes.io/hostname' && !k.startsWith('node-role.kubernetes.io/'))"
+      message: "a user pod's node selector picks no single node and no node role"
     {{- range $k := keys $u.nodeSelector | sortAlpha }}
     - expression: {{ printf "!variables.userCreate || object.spec.?nodeSelector[?%s].orValue('') == %s" (quote $k) (quote (toString (index $u.nodeSelector $k))) | quote }}
       message: {{ printf "a user pod's node selector has %s=%v from users.nodeSelector" $k (index $u.nodeSelector $k) | quote }}
@@ -120,6 +127,8 @@ spec:
     {{- end }}
     - expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, !t.?key.orValue('').startsWith('node-role.kubernetes.io/') && t.?key.orValue('') != 'CriticalAddonsOnly' && !(t.?key.orValue('') == '' && t.?operator.orValue('Equal') == 'Exists'))"
       message: "a user pod tolerates no control-plane or system taint, and not every taint"
+    - expression: {{ printf "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, %s)" (join " || " (concat $tolerations (list $defaultTolerations $selectorTolerations))) | quote }}
+      message: "a user pod tolerates only users.tolerations, the API server's two timed defaults, and taints its own node selector names"
     {{- range $tolerations }}
     - expression: {{ printf "!variables.userCreate || object.spec.?tolerations.orValue([]).exists(t, %s)" . | quote }}
       message: "a user pod carries each of users.tolerations"
