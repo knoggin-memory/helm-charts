@@ -4,6 +4,15 @@
 {{- $router := printf "system:serviceaccount:%s:%s" .Release.Namespace (include "knoggin.routerName" .) }}
 {{- $image := printf "^%s@sha256:[a-f0-9]{64}$" (regexQuoteMeta .Values.image.repository) }}
 {{- $runtime := .Values.users.runtimeClassName }}
+{{- $u := .Values.users }}
+{{- /* Each configured toleration as a CEL test on one pod toleration `t`. */}}
+{{- $tolerations := list }}
+{{- range $u.tolerations }}
+{{- $op := default "Equal" .operator }}
+{{- $tolerations = append $tolerations (printf "(t.?key.orValue('') == %s && t.?operator.orValue('Equal') == %s && t.?value.orValue('') == %s && t.?effect.orValue('') == %s && !has(t.tolerationSeconds))" (quote .key) (quote $op) (quote (toString (default "" .value))) (quote .effect)) }}
+{{- end }}
+{{- /* The two the API server adds to every pod. */}}
+{{- $defaultTolerations := "(t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute')" }}
 # Pins the shape of user pods in the users namespace, whatever made the request: a
 # forged launch spec, a broken router, another principal or an injector added later.
 # Only CREATE and UPDATE of pods themselves are matched, not subresources, so a cluster
@@ -34,6 +43,9 @@ spec:
     - name: envName
       expression: "'^KNOGGIN_[A-Z0-9_]+$'"
   validations:
+    # Every pod the routers make is a user pod, so it meets every rule below.
+    - expression: {{ printf "!variables.create || request.userInfo.username != %s || variables.user" (quote $router) | quote }}
+      message: "the routers may create only user pods"
     # User pods, on CREATE.
     - expression: {{ printf "!variables.userCreate || request.userInfo.username == %s" (quote $router) | quote }}
       message: "only the routers may create user pods"
@@ -76,15 +88,39 @@ spec:
     - expression: "!variables.userCreate || object.spec.?hostUsers.orValue(true) == false"
       message: "a user pod runs in its own user namespace"
     {{- end }}
-    - expression: "!variables.userCreate || (object.spec.?securityContext.?runAsNonRoot.orValue(false) == true && object.spec.?securityContext.?runAsUser.orValue(0) == 65532 && object.spec.?securityContext.?runAsGroup.orValue(0) == 65532 && object.spec.?securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault')"
-      message: "a user pod runs as 65532:65532, non-root, with the runtime's default seccomp profile"
+    - expression: "!variables.userCreate || (object.spec.?securityContext.?runAsNonRoot.orValue(false) == true && object.spec.?securityContext.?runAsUser.orValue(0) == 65532 && object.spec.?securityContext.?runAsGroup.orValue(0) == 65532 && object.spec.?securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault' && !object.spec.?securityContext.?seLinuxOptions.hasValue() && !object.spec.?securityContext.?appArmorProfile.hasValue() && !object.spec.?securityContext.?windowsOptions.hasValue())"
+      message: "a user pod runs as 65532:65532, non-root, with the runtime's default seccomp profile and no other security profile"
+    - expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?runAsUser.orValue(65532) == 65532 && c.?securityContext.?runAsGroup.orValue(65532) == 65532 && c.?securityContext.?runAsNonRoot.orValue(true) == true && c.?securityContext.?seccompProfile.?type.orValue('RuntimeDefault') == 'RuntimeDefault' && !c.?securityContext.?seLinuxOptions.hasValue() && c.?securityContext.?procMount.orValue('Default') == 'Default' && !c.?securityContext.?appArmorProfile.hasValue() && !c.?securityContext.?windowsOptions.hasValue())"
+      message: "a user pod's container keeps the pod's user, group and profiles"
     - expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?privileged.orValue(true) == false && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false && c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true && c.?securityContext.?capabilities.?drop.orValue([]) == ['ALL'] && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)"
-      message: "a user pod's container is unprivileged, read-only, and drops every capability"
+      message: "a user pod's container is unprivileged, cannot gain privileges, has a read-only root, and drops every capability"
     - expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].orValue('') != '' && c.?resources.?requests[?'memory'].orValue('') == c.?resources.?limits[?'memory'].orValue(''))"
       message: "a user pod's memory request equals its limit"
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).isEqualTo(quantity(%s)))" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
+      message: {{ printf "a user pod's CPU limit is %dm" (int $u.cpu.limitMillis) | quote }}
+    # Where user pods run comes from the chart, never from the pod.
+    - expression: "!variables.userCreate || (!has(object.spec.nodeName) && !has(object.spec.affinity) && object.spec.?schedulerName.orValue('default-scheduler') == 'default-scheduler')"
+      message: "a user pod names no node, no affinity and no other scheduler"
+    - expression: {{ printf "!variables.userCreate || object.spec.?nodeSelector.orValue({}) == %s" (toJson $u.nodeSelector) | quote }}
+      message: "a user pod's node selector is users.nodeSelector"
+    {{- if $u.priorityClassName }}
+    - expression: {{ printf "!variables.userCreate || object.spec.?priorityClassName.orValue('') == %s" (quote $u.priorityClassName) | quote }}
+      message: "a user pod's priority class is users.priorityClassName"
+    {{- else }}
+    - expression: "!variables.userCreate || !has(object.spec.priorityClassName)"
+      message: "a user pod has no priority class"
+    {{- end }}
+    - expression: {{ printf "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, %s)" (join " || " (append $tolerations $defaultTolerations)) | quote }}
+      message: "a user pod tolerates only users.tolerations and the two taints every pod tolerates"
+    {{- range $tolerations }}
+    - expression: {{ printf "!variables.userCreate || object.spec.?tolerations.orValue([]).exists(t, %s)" . | quote }}
+      message: "a user pod carries each of users.tolerations"
+    {{- end }}
     # Every pod, on UPDATE.
     - expression: "variables.create || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
       message: "a pod's images do not change"
+    - expression: "variables.create || object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})"
+      message: "a pod's labels do not change, so no pod can join the user pods' network policy later"
     # Every other pod, on CREATE: only the routers' own pods use launch Secrets.
     - expression: "!variables.create || variables.user || variables.containers.all(c, c.?env.orValue([]).all(e, !e.?valueFrom.?secretKeyRef.hasValue()) && c.?envFrom.orValue([]).all(f, !has(f.secretRef)))"
       message: "only user pods may read a Secret here"

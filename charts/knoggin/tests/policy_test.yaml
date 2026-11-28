@@ -38,6 +38,11 @@ tests:
       - contains:
           path: spec.validations
           content:
+            expression: "!variables.create || request.userInfo.username != \"system:serviceaccount:knoggin:knoggin-router\" || variables.user"
+            message: "the routers may create only user pods"
+      - contains:
+          path: spec.validations
+          content:
             expression: "!variables.userCreate || request.userInfo.username == \"system:serviceaccount:knoggin:knoggin-router\""
             message: "only the routers may create user pods"
       - contains:
@@ -118,13 +123,18 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || (object.spec.?securityContext.?runAsNonRoot.orValue(false) == true && object.spec.?securityContext.?runAsUser.orValue(0) == 65532 && object.spec.?securityContext.?runAsGroup.orValue(0) == 65532 && object.spec.?securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault')"
-            message: "a user pod runs as 65532:65532, non-root, with the runtime's default seccomp profile"
+            expression: "!variables.userCreate || (object.spec.?securityContext.?runAsNonRoot.orValue(false) == true && object.spec.?securityContext.?runAsUser.orValue(0) == 65532 && object.spec.?securityContext.?runAsGroup.orValue(0) == 65532 && object.spec.?securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault' && !object.spec.?securityContext.?seLinuxOptions.hasValue() && !object.spec.?securityContext.?appArmorProfile.hasValue() && !object.spec.?securityContext.?windowsOptions.hasValue())"
+            message: "a user pod runs as 65532:65532, non-root, with the runtime's default seccomp profile and no other security profile"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?runAsUser.orValue(65532) == 65532 && c.?securityContext.?runAsGroup.orValue(65532) == 65532 && c.?securityContext.?runAsNonRoot.orValue(true) == true && c.?securityContext.?seccompProfile.?type.orValue('RuntimeDefault') == 'RuntimeDefault' && !c.?securityContext.?seLinuxOptions.hasValue() && c.?securityContext.?procMount.orValue('Default') == 'Default' && !c.?securityContext.?appArmorProfile.hasValue() && !c.?securityContext.?windowsOptions.hasValue())"
+            message: "a user pod's container keeps the pod's user, group and profiles"
       - contains:
           path: spec.validations
           content:
             expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?privileged.orValue(true) == false && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false && c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true && c.?securityContext.?capabilities.?drop.orValue([]) == ['ALL'] && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)"
-            message: "a user pod's container is unprivileged, read-only, and drops every capability"
+            message: "a user pod's container is unprivileged, cannot gain privileges, has a read-only root, and drops every capability"
       - contains:
           path: spec.validations
           content:
@@ -133,8 +143,38 @@ tests:
       - contains:
           path: spec.validations
           content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).isEqualTo(quantity(\"1000m\")))"
+            message: "a user pod's CPU limit is 1000m"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || (!has(object.spec.nodeName) && !has(object.spec.affinity) && object.spec.?schedulerName.orValue('default-scheduler') == 'default-scheduler')"
+            message: "a user pod names no node, no affinity and no other scheduler"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?nodeSelector.orValue({}) == {}"
+            message: "a user pod's node selector is users.nodeSelector"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || !has(object.spec.priorityClassName)"
+            message: "a user pod has no priority class"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, (t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute'))"
+            message: "a user pod tolerates only users.tolerations and the two taints every pod tolerates"
+      - contains:
+          path: spec.validations
+          content:
             expression: "variables.create || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
             message: "a pod's images do not change"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "variables.create || object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})"
+            message: "a pod's labels do not change, so no pod can join the user pods' network policy later"
       - contains:
           path: spec.validations
           content:
@@ -145,7 +185,8 @@ tests:
           content:
             expression: "!variables.create || variables.user || object.spec.?volumes.orValue([]).all(v, !has(v.secret) && v.?projected.?sources.orValue([]).all(s, !has(s.secret) && !has(s.serviceAccountToken)))"
             message: "no other pod here may mount a Secret or a service account token"
-      - lengthEqual: { path: spec.validations, count: 22 }
+      - lengthEqual: { path: spec.validations, count: 30 }
+
   - it: with no runtime class, requires the field to be unset
     documentIndex: 0
     asserts:
@@ -209,3 +250,64 @@ tests:
           content:
             expression: "!variables.userCreate || object.spec.?serviceAccountName.orValue('') == \"memory-knoggin-user\""
             message: "a user pod runs as the user service account"
+
+  - it: checks every pod the routers make as a user pod, whatever its labels
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.create || request.userInfo.username != \"system:serviceaccount:knoggin:knoggin-router\" || variables.user"
+            message: "the routers may create only user pods"
+
+  - it: pins where user pods run to the users values
+    documentIndex: 0
+    set:
+      users:
+        priorityClassName: knoggin-users
+        nodeSelector: { pool: users }
+        tolerations:
+          - { key: pool, value: users, effect: NoSchedule }
+          - { key: dedicated, operator: Exists, effect: NoExecute }
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?nodeSelector.orValue({}) == {\"pool\":\"users\"}"
+            message: "a user pod's node selector is users.nodeSelector"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?priorityClassName.orValue('') == \"knoggin-users\""
+            message: "a user pod's priority class is users.priorityClassName"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, (t.?key.orValue('') == \"pool\" && t.?operator.orValue('Equal') == \"Equal\" && t.?value.orValue('') == \"users\" && t.?effect.orValue('') == \"NoSchedule\" && !has(t.tolerationSeconds)) || (t.?key.orValue('') == \"dedicated\" && t.?operator.orValue('Equal') == \"Exists\" && t.?value.orValue('') == \"\" && t.?effect.orValue('') == \"NoExecute\" && !has(t.tolerationSeconds)) || (t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute'))"
+            message: "a user pod tolerates only users.tolerations and the two taints every pod tolerates"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).exists(t, (t.?key.orValue('') == \"pool\" && t.?operator.orValue('Equal') == \"Equal\" && t.?value.orValue('') == \"users\" && t.?effect.orValue('') == \"NoSchedule\" && !has(t.tolerationSeconds)))"
+            message: "a user pod carries each of users.tolerations"
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).exists(t, (t.?key.orValue('') == \"dedicated\" && t.?operator.orValue('Equal') == \"Exists\" && t.?value.orValue('') == \"\" && t.?effect.orValue('') == \"NoExecute\" && !has(t.tolerationSeconds)))"
+            message: "a user pod carries each of users.tolerations"
+      - notContains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || !has(object.spec.priorityClassName)"
+            message: "a user pod has no priority class"
+
+  - it: pins the CPU limit to users.cpu.limitMillis
+    documentIndex: 0
+    set:
+      users.cpu.limitMillis: 1500
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).isEqualTo(quantity(\"1500m\")))"
+            message: "a user pod's CPU limit is 1500m"
