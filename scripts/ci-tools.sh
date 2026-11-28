@@ -5,7 +5,7 @@
 # against its SHA-256, and puts that folder on the job's PATH. Linux x86-64 only.
 #
 # Usage: scripts/ci-tools.sh <tool>...   (helm, helm3, unittest, kubeconform, cosign,
-#                                          actionlint, zizmor)
+#                                          actionlint, zizmor, shellcheck)
 set -eu
 
 bin="${RUNNER_TEMP:-$PWD/.tools}/bin"
@@ -51,6 +51,10 @@ for tool in "$@"; do
             f=$(fetch https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz \
                 bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b)
             tar -xzf "$f" -C "$bin" zizmor ;;
+        (shellcheck)
+            f=$(fetch https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz \
+                b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6)
+            tar -xzf "$f" -C "$tmp" shellcheck-v0.11.0/shellcheck && mv "$tmp/shellcheck-v0.11.0/shellcheck" "$bin/shellcheck" ;;
         (*) echo "ci-tools: unknown tool $tool" >&2; exit 2 ;;
     esac
 done

@@ -10,6 +10,11 @@ on:
 
 permissions: {}
 
+# bash -eo pipefail: a failing command anywhere in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -61,9 +66,16 @@ jobs:
       - name: Refuse a version that is already published
         env:
           VERSION: ${{ steps.version.outputs.version }}
+        # Only a clear "not found" lets the release go on; any other error stops it, so a
+        # registry hiccup can never let a push replace a published version.
         run: |
-          if helm show chart "oci://$REPOSITORY/knoggin" --version "$VERSION" >/dev/null 2>&1; then
+          if out=$(helm show chart "oci://$REPOSITORY/knoggin" --version "$VERSION" 2>&1); then
             echo "::error::knoggin $VERSION is already published; versions are never replaced"
+            exit 1
+          fi
+          if ! printf '%s\n' "$out" | grep -Eqi 'not found|manifest unknown|name unknown'; then
+            printf '%s\n' "$out"
+            echo "::error::could not tell whether knoggin $VERSION is published"
             exit 1
           fi
 

@@ -18,8 +18,21 @@ printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "bump: $dig
 cd "$(git rev-parse --show-toplevel)/charts/knoggin"
 
 current=$(sed -n 's/^version: *//p' Chart.yaml)
-kube=$(awk -F'|' 'NR > 1 && $2 ~ /[0-9]/ { gsub(/^ +| +$/, "", $5); k = $5 } END { print k }' README.md)
+# The Kubernetes column of the newest row, the first one under the header.
+kube=$(awk -F'|' '$2 ~ /^ *[0-9]+\.[0-9]+\.[0-9]+ *$/ { gsub(/^ +| +$/, "", $5); print $5; exit }' README.md)
 unreleased=$(awk -F'|' -v v="$current" '{ c = $2; gsub(/ /, "", c) } c == v && $4 ~ /not released yet/ { print "yes" }' README.md)
+
+# Never go back to an older MAJOR.MINOR: its versions may already be published.
+cur_major=${current%%.*}
+cur_minor=${current#*.}
+cur_minor=${cur_minor%%.*}
+new_major=${knoggin%%.*}
+new_minor=${knoggin#*.}
+new_minor=${new_minor%%.*}
+if [ "$new_major" -lt "$cur_major" ] || { [ "$new_major" -eq "$cur_major" ] && [ "$new_minor" -lt "$cur_minor" ]; }; then
+    echo "bump: Knoggin $knoggin is older than the chart's $current; the chart only moves forward" >&2
+    exit 2
+fi
 
 if [ -n "$unreleased" ] && [ "${current%.*}" = "${knoggin%.*}" ]; then
     version=$current

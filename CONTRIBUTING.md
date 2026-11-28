@@ -22,7 +22,7 @@ scripts/check-schema.sh       # values the chart must refuse
 scripts/check-policy-env.sh   # the admission policy's environment name pattern
 scripts/check-versions.sh     # the version rules
 scripts/scan.sh               # no private references; licence lines
-shellcheck scripts/*.sh
+shellcheck scripts/*.sh       # shellcheck 0.11.0, as CI pins it
 ```
 
 CI also checks the rendered chart against the API schemas of each supported Kubernetes
@@ -50,5 +50,6 @@ The chart's MAJOR.MINOR follows Knoggin's; its PATCH is the chart's own.
    the chart to `oci://ghcr.io/knoggin-memory/charts`, signs it with cosign (keyless)
    and attaches a build attestation. A published version is never replaced.
 
-`charts/knoggin/ci/knoggin.ref` names the Knoggin commit whose image the cluster tests
-build. A change that needs both repositories lands in Knoggin first, then here.
+`charts/knoggin/ci/knoggin.ref` names the Knoggin commit this chart is written against.
+A change that needs both repositories lands in Knoggin first, then here, then the ref
+moves.

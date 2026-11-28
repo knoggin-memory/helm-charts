@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# bash -eo pipefail: a failing command anywhere in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -62,8 +67,13 @@ jobs:
         run: |
           for f in ci/*-values.yaml; do
             echo "== $f"
-            helm template knoggin . -n knoggin --kube-version "$KUBE" -f "$f" |
-              kubeconform -strict -summary -kubernetes-version "$KUBE" -schema-location "$SCHEMAS" -skip HTTPRoute
+            helm template knoggin . -n knoggin --kube-version "$KUBE" -f "$f" > "$RUNNER_TEMP/rendered.yaml"
+            n=$(grep -c '^kind:' "$RUNNER_TEMP/rendered.yaml" || true)
+            if [ "$n" -eq 0 ]; then
+              echo "::error::$f rendered no objects"
+              exit 1
+            fi
+            kubeconform -strict -summary -kubernetes-version "$KUBE" -schema-location "$SCHEMAS" -skip HTTPRoute "$RUNNER_TEMP/rendered.yaml"
           done
 
   # helm-unittest suites, and the admission policy's environment name pattern.
@@ -114,8 +124,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: scripts/ci-tools.sh shellcheck
       - run: scripts/scan.sh
-      # The runner image has shellcheck.
       - run: shellcheck scripts/*.sh
 
   workflows:
@@ -125,7 +135,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/ci-tools.sh actionlint zizmor
+      # actionlint checks run: scripts with the pinned shellcheck.
+      - run: scripts/ci-tools.sh actionlint zizmor shellcheck
       - run: actionlint
       # The token lets zizmor check that pinned commits belong to their actions.
       - run: zizmor --format=github .github
@@ -147,8 +158,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
+          commits=$(git rev-list "$BASE..$HEAD")
+          if [ -z "$commits" ]; then
+            echo "::error::the pull request has no commits to check"
+            exit 1
+          fi
           missing=0
-          for c in $(git rev-list "$BASE..$HEAD"); do
+          for c in $commits; do
             if ! git log -1 --format=%B "$c" | grep -q '^Signed-off-by: '; then
               echo "::error::commit $c has no Signed-off-by line"
               missing=1
@@ -156,8 +172,8 @@ jobs:
           done
           exit "$missing"
 
-  # The one required check. A job skipped on purpose (sign-off on a push) counts as
-  # passed. Add new jobs to `needs`.
+  # The one required check. Every job must pass; only sign-off may be skipped, on a
+  # push. Add new jobs to `needs`.
   ci-ok:
     if: always()
     needs: [lint, render, unit, schema, versions, scan, workflows, sign-off]
@@ -165,13 +181,18 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Every job passed or was skipped
+      - name: Every job passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
-          for r in $RESULTS; do
-            case "$r" in
-              success | skipped) ;;
-              *) echo "::error::a required job ended with: $r"; exit 1 ;;
-            esac
-          done
+          bad=$(printf '%s' "$NEEDS" | jq -r --arg event "$EVENT" '
+            to_entries[]
+            | select(.value.result != "success")
+            | select((.key == "sign-off" and .value.result == "skipped" and $event == "push") | not)
+            | "\(.key): \(.value.result)"')
+          if [ -n "$bad" ]; then
+            echo "::error::a required job did not pass"
+            printf '%s\n' "$bad"
+            exit 1
+          fi

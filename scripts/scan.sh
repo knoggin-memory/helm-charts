@@ -9,21 +9,34 @@ set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
-# Planning IDs match in upper case only (lower case q4 or p95 are ordinary words).
-# Phrases match in any case, and a space in a phrase also matches a line break with the
-# comment marker of the next line. Lines that end in the marker below are skipped.
-IDS='\b(?:S?Q|M|I)[0-9]{1,2}\b|\bP[0-9]{2}\b' # scan-pattern
-PHRASES='\bper the designs?\b|\bthe specs?\b|\btab (?:\x22|\xE2\x80\x9C)|spec-deviations|\bmilestone[\s#-]*[0-9]|\bmeasurements? M[0-9]' # scan-pattern
+# What counts as a private reference, one regular expression per line (Perl syntax).
+# Planning IDs are matched case-sensitively, so q4 or p95 stay ordinary words. Phrases
+# are matched in any case, and each space in one also matches a line break followed by
+# a comment marker. The lists end in the marker below, and are not scanned.
+IDS='
+\b(?:SQ|Q|M|I)\d{1,2}\b
+\bP\d\d\b
+' # scan-pattern
+PHRASES='
+\bper the designs?\b
+\bthe specs?\b
+\btab (?:\x22|\xE2\x80\x9C)
+spec-deviations
+\bmilestones?\b
+\bmeasurements? M\d
+' # scan-pattern
 export IDS PHRASES
 
 # shellcheck disable=SC2016 # Perl, not shell.
 hits=$(git ls-files -z | xargs -0 perl -0777 -ne '
     BEGIN {
-        $ids = qr/$ENV{IDS}/;
-        ($p = $ENV{PHRASES}) =~ s/ /\\s+(?:(?:#|\/\/|\\*|--|<!--)\\s*)?/g;
+        sub alternation { join "|", grep { length } split /\n/, shift }
+        $ids = qr/${\ alternation($ENV{IDS})}/;
+        ($p = alternation($ENV{PHRASES})) =~ s/ /\\s+(?:(?:#|\/\/|\\*|--|<!--)\\s*)?/g;
         $phrases = qr/$p/i;
     }
-    s/^.*# scan-pattern\n//mg;
+    # The pattern lists themselves: from NAME=<quote> to <quote> # scan-pattern.
+    s/^[A-Z]+=\x27\n.*?\n\x27 # scan-pattern\n//msg;
     my $n = 0;
     for my $line (split /\n/) {
         $n++;
