@@ -1,0 +1,56 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+# One pass of thinning and erasing, then exit. It uses its own Secret, whose bucket
+# credentials may delete, and never the master key.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "knoggin.lifecycleName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: lifecycle
+spec:
+  schedule: {{ .Values.lifecycle.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            {{- include "knoggin.labels" . | nindent 12 }}
+            app.kubernetes.io/component: lifecycle
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "knoggin.lifecycleName" . }}
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {{- include "knoggin.podSecurity" . | nindent 12 }}
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- include "knoggin.pullSecrets" . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.lifecycle.sidecars }}
+          initContainers:
+            {{- include "knoggin.sidecars" . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: lifecycle
+              image: {{ include "knoggin.image" . | quote }}
+              imagePullPolicy: IfNotPresent
+              args: ["lifecycle"]
+              {{- with .Values.lifecycle.extraEnv }}
+              env:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              resources:
+                {{- toYaml .Values.lifecycle.resources | nindent 16 }}
+              securityContext:
+                {{- include "knoggin.containerSecurity" . | nindent 16 }}
+              volumeMounts:
+                {{- include "knoggin.volumeMounts" . | nindent 16 }}
+          volumes:
+            {{- include "knoggin.volumes" (list . .Values.secrets.existingLifecycleSecret) | nindent 12 }}

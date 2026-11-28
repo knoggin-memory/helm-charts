@@ -1,0 +1,19 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+# User pods reach the routers here, by IP: they have no DNS. Never headless, so the name
+# resolves to one address. The port equals the container port, which some network
+# plugins need to match policies to Service traffic.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "knoggin.internalName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: router
+spec:
+  type: ClusterIP
+  trafficDistribution: PreferClose
+  selector:
+    {{- include "knoggin.selector" (list . "router") | nindent 4 }}
+  ports:
+    - { name: link, port: 8443, targetPort: 8443, protocol: TCP }

@@ -1,0 +1,107 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+{{- if include "knoggin.clusterMode" . }}
+{{- $name := printf "%s-%s-users" .Release.Namespace (include "knoggin.fullname" .) | trunc 253 | trimSuffix "-" }}
+{{- $router := printf "system:serviceaccount:%s:%s" .Release.Namespace (include "knoggin.routerName" .) }}
+{{- $image := printf "^%s@sha256:[a-f0-9]{64}$" (regexQuoteMeta .Values.image.repository) }}
+{{- $runtime := .Values.users.runtimeClassName }}
+# Pins the shape of user pods in the users namespace, whatever made the request: a
+# forged launch spec, a broken router, another principal or an injector added later.
+# Only CREATE and UPDATE of pods themselves are matched, not subresources, so a cluster
+# admin can still attach a debug container.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  variables:
+    - name: create
+      expression: "request.operation == 'CREATE'"
+    - name: user
+      expression: "object.metadata.?labels[?'app.kubernetes.io/component'].orValue('') == 'user'"
+    - name: userCreate
+      expression: "variables.create && variables.user"
+    - name: containers
+      expression: "object.spec.containers + object.spec.?initContainers.orValue([])"
+    - name: envName
+      expression: "'^KNOGGIN_[A-Z0-9_]+$'"
+  validations:
+    # User pods, on CREATE.
+    - expression: {{ printf "!variables.userCreate || request.userInfo.username == %s" (quote $router) | quote }}
+      message: "only the routers may create user pods"
+    - expression: "!variables.userCreate || size(object.spec.containers) == 1"
+      message: "a user pod has exactly one container"
+    - expression: "!variables.userCreate || size(object.spec.?initContainers.orValue([])) == 0"
+      message: "a user pod has no init containers"
+    - expression: "!variables.userCreate || size(object.spec.?ephemeralContainers.orValue([])) == 0"
+      message: "a user pod has no ephemeral containers"
+    - expression: "!variables.userCreate || size(object.spec.?volumes.orValue([])) == 0"
+      message: "a user pod has no volumes"
+    - expression: "!variables.userCreate || object.spec.containers.all(c, size(c.?envFrom.orValue([])) == 0)"
+      message: "a user pod has no envFrom"
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.image.matches(%s))" (quote $image) | quote }}
+      message: "a user pod runs the release's image, by digest"
+    - expression: "!variables.userCreate || object.spec.containers.all(c, c.?env.orValue([]).all(e, e.name.matches(variables.envName)))"
+      message: "a user pod's environment names are KNOGGIN_ settings"
+    - expression: "!variables.userCreate || object.spec.containers.all(c, c.?env.orValue([]).all(e, !has(e.valueFrom) || (has(e.valueFrom.secretKeyRef) && !has(e.valueFrom.configMapKeyRef) && !has(e.valueFrom.fieldRef) && !has(e.valueFrom.resourceFieldRef) && e.valueFrom.secretKeyRef.name == object.metadata.name)))"
+      message: "a user pod reads only its own launch Secret"
+    - expression: {{ printf "!variables.userCreate || object.spec.?serviceAccountName.orValue('') == %s" (quote (include "knoggin.userName" .)) | quote }}
+      message: "a user pod runs as the user service account"
+    - expression: "!variables.userCreate || object.spec.?automountServiceAccountToken.orValue(true) == false"
+      message: "a user pod mounts no service account token"
+    - expression: "!variables.userCreate || object.spec.?dnsPolicy.orValue('') == 'None'"
+      message: "a user pod has no DNS"
+    - expression: "!variables.userCreate || object.spec.?restartPolicy.orValue('') == 'Never'"
+      message: "a user pod is never restarted"
+    - expression: "!variables.userCreate || (!object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false))"
+      message: "a user pod shares no host namespace"
+    - expression: "!variables.userCreate || object.spec.containers.all(c, c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0))"
+      message: "a user pod has no host ports"
+    {{- if $runtime }}
+    - expression: {{ printf "!variables.userCreate || object.spec.?runtimeClassName.orValue('') == %s" (quote $runtime) | quote }}
+      message: {{ printf "a user pod runs with the runtime class %s" $runtime | quote }}
+    {{- else }}
+    - expression: "!variables.userCreate || !has(object.spec.runtimeClassName)"
+      message: "a user pod uses the cluster's default runtime"
+    {{- end }}
+    {{- if not .Values.users.hostUsers }}
+    - expression: "!variables.userCreate || object.spec.?hostUsers.orValue(true) == false"
+      message: "a user pod runs in its own user namespace"
+    {{- end }}
+    - expression: "!variables.userCreate || (object.spec.?securityContext.?runAsNonRoot.orValue(false) == true && object.spec.?securityContext.?runAsUser.orValue(0) == 65532 && object.spec.?securityContext.?runAsGroup.orValue(0) == 65532 && object.spec.?securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault')"
+      message: "a user pod runs as 65532:65532, non-root, with the runtime's default seccomp profile"
+    - expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?privileged.orValue(true) == false && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false && c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true && c.?securityContext.?capabilities.?drop.orValue([]) == ['ALL'] && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)"
+      message: "a user pod's container is unprivileged, read-only, and drops every capability"
+    - expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].orValue('') != '' && c.?resources.?requests[?'memory'].orValue('') == c.?resources.?limits[?'memory'].orValue(''))"
+      message: "a user pod's memory request equals its limit"
+    # Every pod, on UPDATE.
+    - expression: "variables.create || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
+      message: "a pod's images do not change"
+    # Every other pod, on CREATE: only the routers' own pods use launch Secrets.
+    - expression: "!variables.create || variables.user || variables.containers.all(c, c.?env.orValue([]).all(e, !e.?valueFrom.?secretKeyRef.hasValue()) && c.?envFrom.orValue([]).all(f, !has(f.secretRef)))"
+      message: "only user pods may read a Secret here"
+    - expression: "!variables.create || variables.user || object.spec.?volumes.orValue([]).all(v, !has(v.secret) && v.?projected.?sources.orValue([]).all(s, !has(s.secret) && !has(s.serviceAccountToken)))"
+      message: "no other pod here may mount a Secret or a service account token"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+spec:
+  policyName: {{ $name }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ include "knoggin.usersNamespace" . | quote }}
+{{- end }}

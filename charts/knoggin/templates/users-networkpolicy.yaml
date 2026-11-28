@@ -1,0 +1,39 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+{{- $ns := include "knoggin.usersNamespace" . }}
+{{- if include "knoggin.clusterMode" . }}
+# Nothing in the users namespace talks to anything unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "knoggin.fullname" . }}-default-deny
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+{{- end }}
+# User pods (and the helm test probe) talk to the routers' link port and nothing else:
+# no DNS, no bucket, no metadata address, no cluster API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "knoggin.userName" . }}
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    {{- include "knoggin.fencedSelector" . | nindent 4 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- include "knoggin.routerPeer" . | nindent 8 }}
+      ports:
+        - { port: 8443, protocol: TCP }
+  egress:
+    - to:
+        {{- include "knoggin.routerPeer" . | nindent 8 }}
+      ports:
+        - { port: 8443, protocol: TCP }

@@ -1,0 +1,35 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+# What the routers may do where user pods run: start, read, list and remove pods, and
+# make each pod's launch Secret. Nothing else; in particular no reading of Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "knoggin.routerName" . }}
+  namespace: {{ include "knoggin.usersNamespace" . | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: router
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "knoggin.routerName" . }}
+  namespace: {{ include "knoggin.usersNamespace" . | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: router
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "knoggin.routerName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "knoggin.routerName" . }}
+    namespace: {{ .Release.Namespace | quote }}

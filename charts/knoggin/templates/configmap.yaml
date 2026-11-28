@@ -1,0 +1,128 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+{{- include "knoggin.validate" . }}
+{{- $secrets := "/run/secrets/knoggin" }}
+{{- $u := .Values.users }}
+{{- $c := .Values.containers }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "knoggin.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+# Written by hand: numbers through int, text through quote, lists through toJson. It
+# holds no secret, only the paths of the Secret's files.
+data:
+  config.toml: |
+    [server]
+    bind = "0.0.0.0:8080"
+    public_url = {{ .Values.server.publicUrl | quote }}
+    trusted_proxies = {{ toJson .Values.server.trustedProxies }}
+    image_digest = {{ .Values.image.digest | quote }}
+
+    [auth]
+    mode = "oauth"
+    issuer = {{ .Values.auth.issuer | quote }}
+    {{- with .Values.auth.providerName }}
+    provider_name = {{ . | quote }}
+    {{- end }}
+    web_client_id = {{ .Values.auth.webClientId | quote }}
+    web_client_secret_file = "{{ $secrets }}/web_client_secret"
+    audiences = {{ toJson .Values.auth.audiences }}
+    admin_subjects = {{ toJson .Values.auth.adminSubjects }}
+    admin_emails = {{ toJson .Values.auth.adminEmails }}
+    allowed_emails = {{ toJson .Values.auth.allowedEmails }}
+    allowed_email_domains = {{ toJson .Values.auth.allowedEmailDomains }}
+
+    [log]
+    format = "json"
+    {{- if .Values.metrics.enabled }}
+
+    [metrics]
+    bind = "0.0.0.0:9091"
+    {{- end }}
+
+    [state]
+    backend = {{ .Values.state.backend | quote }}
+    {{- if eq .Values.state.backend "postgres" }}
+    postgres_url_file = "{{ $secrets }}/postgres_url"
+    postgres_doc_key_file = "{{ $secrets }}/state_key"
+    {{- else }}
+    dynamodb_table = {{ .Values.state.dynamodbTable | quote }}
+    {{- end }}
+    {{- with .Values.state.postgresLifecycleRole }}
+    postgres_lifecycle_role = {{ . | quote }}
+    {{- end }}
+
+    [storage]
+    {{- with .Values.storage.provider }}
+    provider = {{ . | quote }}
+    {{- end }}
+    bucket = {{ .Values.storage.bucket | quote }}
+    {{- with .Values.storage.region }}
+    region = {{ . | quote }}
+    {{- end }}
+    {{- with .Values.storage.endpointUrl }}
+    endpoint_url = {{ . | quote }}
+    {{- end }}
+    force_path_style = {{ .Values.storage.forcePathStyle }}
+    {{- if .Values.storage.credentialsFromSecret }}
+    credentials_file = "{{ $secrets }}/s3_credentials"
+    {{- end }}
+    {{- if .Values.storage.routerMayDelete }}
+    router_may_delete = true
+    {{- end }}
+
+    [keys]
+    provider = {{ .Values.keys.provider | quote }}
+    {{- if eq .Values.keys.provider "key_file" }}
+    master_key_file = "{{ $secrets }}/master_key"
+    {{- else if eq .Values.keys.provider "kms" }}
+    kms_key_id = {{ .Values.keys.kmsKeyId | quote }}
+    {{- else }}
+    cloud_kms_key = {{ .Values.keys.cloudKmsKey | quote }}
+    {{- end }}
+
+    [launcher]
+    kind = "kubernetes"
+
+    [launcher.kubernetes]
+    namespace = {{ include "knoggin.usersNamespace" . | quote }}
+    instance = {{ .Release.Name | quote }}
+    image = {{ include "knoggin.image" . | quote }}
+    service_account = {{ include "knoggin.userName" . | quote }}
+    cpu_request_millis = {{ int $u.cpu.requestMillis }}
+    cpu_limit_millis = {{ int $u.cpu.limitMillis }}
+    {{- with $u.priorityClassName }}
+    priority_class = {{ . | quote }}
+    {{- end }}
+    {{- if $u.nodeSelector }}
+    node_selector = {{ include "knoggin.nodeSelectorItems" . }}
+    {{- end }}
+    {{- if $u.tolerations }}
+    tolerations = {{ include "knoggin.tolerationItems" . }}
+    {{- end }}
+    {{- with $u.imagePullSecrets }}
+    image_pull_secrets = {{ toJson . }}
+    {{- end }}
+    {{- if not $u.hostUsers }}
+    host_users = false
+    {{- end }}
+    {{- if $u.readNodes }}
+    read_nodes = true
+    {{- end }}
+
+    [containers]
+    runtime = {{ $u.runtimeClassName | quote }}
+    memory_mib = {{ int $c.memoryMib }}
+    pool_target = {{ int $c.poolTarget }}
+    max = {{ int $c.max }}
+    idle_seconds = {{ int $c.idleSeconds }}
+    max_lifetime_hours = {{ int $c.maxLifetimeHours }}
+    start_seconds = {{ int $c.startSeconds }}
+
+    [internal]
+    router_url = "https://{{ include "knoggin.internalName" . }}.{{ .Release.Namespace }}.svc:8443"
+    secret_file = "{{ $secrets }}/internal_secret"
+    cert_file = "{{ $secrets }}/internal_cert.pem"
+    key_file = "{{ $secrets }}/internal_key.pem"

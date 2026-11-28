@@ -1,0 +1,25 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+Knoggin is installed as {{ include "knoggin.fullname" . }} in namespace {{ .Release.Namespace }}.
+User pods run in namespace {{ include "knoggin.usersNamespace" . }}.
+
+Run the isolation check now, and after every install and upgrade:
+
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+A failure means user pods are not fenced off the network: the cluster's network plugin
+does not enforce NetworkPolicy there.
+{{- if not (include "knoggin.clusterMode" .) }}
+
+Pod Security holds only if the namespace carries the restricted labels. Someone who may
+label the namespace runs:
+
+  kubectl label namespace {{ .Release.Namespace }} pod-security.kubernetes.io/enforce=restricted \
+    pod-security.kubernetes.io/audit=restricted pod-security.kubernetes.io/warn=restricted
+{{- else if not .Values.users.namespace.create }}
+
+The chart did not create {{ include "knoggin.usersNamespace" . }}, so it cannot label it.
+Give it the restricted Pod Security labels:
+
+  kubectl label namespace {{ include "knoggin.usersNamespace" . }} pod-security.kubernetes.io/enforce=restricted \
+    pod-security.kubernetes.io/audit=restricted pod-security.kubernetes.io/warn=restricted
+{{- end }}

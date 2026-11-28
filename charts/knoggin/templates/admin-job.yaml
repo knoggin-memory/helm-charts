@@ -1,0 +1,17 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+{{- with .Values.admin.args }}
+# A command that needs the routers stopped. Its name follows the arguments, so a new
+# command makes a new Job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "knoggin.fullname" $ }}-admin-{{ toJson . | sha256sum | trunc 8 }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: admin
+spec:
+  backoffLimit: 0
+  template:
+    {{- include "knoggin.adminPod" (list $ .) | nindent 4 }}
+{{- end }}
