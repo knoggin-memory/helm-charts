@@ -99,3 +99,39 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: 'installMode "namespace" runs user pods in the release namespace; remove users.namespace.name'
+
+  - it: refuses an empty router egress rule
+    set:
+      networkPolicy.routerEgress: { restrict: true, rules: [{}] }
+    asserts:
+      - failedTemplate: { errorPattern: "rules" }
+
+  - it: refuses the old name of the router egress rules
+    set:
+      networkPolicy.routerEgress: { restrict: true, to: [] }
+    asserts:
+      - failedTemplate: { errorPattern: "to" }
+
+  - it: accepts an https public address with a port or a path
+    set:
+      server.publicUrl: https://memory.example.com:8443/knoggin
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: accepts plain http only on a loopback address, for test mode
+    set:
+      server.publicUrl: http://127.0.0.1:8080
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: refuses plain http on any other address
+    set:
+      server.publicUrl: http://memory.example.com
+    asserts:
+      - failedTemplate: { errorPattern: "publicUrl" }
+
+  - it: refuses a memory size outside what the launcher accepts
+    set:
+      containers.memoryMib: 256
+    asserts:
+      - failedTemplate: { errorPattern: "memoryMib" }

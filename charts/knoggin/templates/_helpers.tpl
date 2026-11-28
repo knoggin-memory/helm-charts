@@ -1,10 +1,11 @@
 {{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 
 {{- /* The base name of every object: the release name when it holds "knoggin", else
-<release>-knoggin, at most 50 characters. */ -}}
+<release>-knoggin, at most 42 characters, so that the longest derived names fit their
+kinds: <name>-lifecycle (a CronJob, 52) and <name>-admin-<8 hex> (a Job, 63). */ -}}
 {{- define "knoggin.fullname" -}}
 {{- $name := ternary .Release.Name (printf "%s-knoggin" .Release.Name) (contains "knoggin" .Release.Name) -}}
-{{- $name | trunc 50 | trimSuffix "-" -}}
+{{- $name | trunc 42 | trimSuffix "-" -}}
 {{- end -}}
 
 {{- define "knoggin.routerName" -}}{{ include "knoggin.fullname" . }}-router{{- end -}}
@@ -17,7 +18,11 @@
 {{- /* Where user pods run. */ -}}
 {{- define "knoggin.usersNamespace" -}}
 {{- if include "knoggin.clusterMode" . -}}
-{{- default (printf "%s-users" .Release.Namespace) .Values.users.namespace.name -}}
+{{- $name := default (printf "%s-users" .Release.Namespace) .Values.users.namespace.name -}}
+{{- if gt (len $name) 63 -}}
+{{- fail (printf "the users namespace %s is longer than 63 characters; set users.namespace.name" $name) -}}
+{{- end -}}
+{{- $name -}}
 {{- else -}}
 {{- .Release.Namespace -}}
 {{- end -}}

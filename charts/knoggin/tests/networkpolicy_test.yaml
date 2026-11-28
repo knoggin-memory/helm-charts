@@ -97,7 +97,7 @@ tests:
     set:
       networkPolicy.routerEgress:
         restrict: true
-        to: [{ to: [{ ipBlock: { cidr: 10.0.0.0/8 } }], ports: [{ port: 5432, protocol: TCP }] }]
+        rules: [{ to: [{ ipBlock: { cidr: 10.0.0.0/8 } }], ports: [{ port: 5432, protocol: TCP }] }]
     asserts:
       - equal: { path: spec.policyTypes, value: [Ingress, Egress] }
       - lengthEqual: { path: spec.egress, count: 3 }
@@ -106,7 +106,7 @@ tests:
       - exists: { path: "spec.egress[0].to[0].podSelector" }
       - equal: { path: "spec.egress[1].ports", value: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }] }
       - equal: { path: "spec.egress[1].to[0].namespaceSelector", value: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }
-      - exists: { path: "spec.egress[1].to[0].podSelector" }
+      - equal: { path: "spec.egress[1].to[0].podSelector", value: { matchLabels: { k8s-app: kube-dns } } }
       - equal: { path: "spec.egress[2]", value: { to: [{ ipBlock: { cidr: 10.0.0.0/8 } }], ports: [{ port: 5432, protocol: TCP }] } }
 
   - it: lifecycle pods take no inbound traffic

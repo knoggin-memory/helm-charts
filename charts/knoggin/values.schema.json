@@ -53,7 +53,8 @@
         "publicUrl": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^https?://[^/]+$"
+          "pattern": "^(https://[^\\s/?#]+\\S*|http://(localhost|127\\.[0-9.]+|\\[::1\\])(:[0-9]+)?(/\\S*)?)$",
+          "description": "https, or plain http on a loopback address only when the router runs in test mode."
         },
         "trustedProxies": {
           "type": "array",
@@ -573,10 +574,11 @@
             "restrict": {
               "type": "boolean"
             },
-            "to": {
+            "rules": {
               "type": "array",
               "items": {
-                "type": "object"
+                "type": "object",
+                "minProperties": 1
               }
             }
           }

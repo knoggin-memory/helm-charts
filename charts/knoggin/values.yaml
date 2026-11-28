@@ -149,10 +149,10 @@ metrics:
 networkPolicy:
   routerEgress:
     # false leaves router egress open. true allows only user pods on 8443, cluster DNS,
-    # and the egress rules in `to`, which must then cover the cluster API, the database,
-    # the bucket, the key service and the sign-in provider.
+    # and the NetworkPolicy egress rules in `rules`, which must then cover the cluster API,
+    # the database, the bucket, the key service and the sign-in provider.
     restrict: false
-    to: []
+    rules: []
 
 admin:
   # A command to run while the routers are stopped, such as ["admin", "<command>"].

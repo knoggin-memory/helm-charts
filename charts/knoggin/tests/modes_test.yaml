@@ -114,6 +114,17 @@ tests:
 
   - it: names start with the release name when it holds knoggin
     release:
+      name: knoggin-prod
+    asserts:
+      - equal: { path: metadata.name, value: knoggin-prod-router }
+        template: router-deployment.yaml
+      - equal: { path: metadata.name, value: knoggin-prod-lifecycle }
+        template: lifecycle-cronjob.yaml
+      - equal: { path: 'metadata.labels["app.kubernetes.io/instance"]', value: knoggin-prod }
+        template: router-deployment.yaml
+
+  - it: names add -knoggin to a release name that does not hold it
+    release:
       name: memory
     asserts:
       - equal: { path: metadata.name, value: memory-knoggin-router }
@@ -128,3 +139,50 @@ tests:
           path: metadata.labels["app.kubernetes.io/instance"]
           value: memory
         template: router-deployment.yaml
+
+  - it: cuts a long release name to 42 characters so every name fits its kind
+    release:
+      name: knoggin-0123456789-0123456789-0123456789-0123456789-a
+    set:
+      admin.args: [admin, selftest]
+    asserts:
+      - equal: { path: metadata.name, value: knoggin-0123456789-0123456789-0123456789-0-router }
+        template: router-deployment.yaml
+      - matchRegex: { path: metadata.name, pattern: "^.{1,52}$" }
+        template: lifecycle-cronjob.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: admin-job.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: pre-delete-hook.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: router-service.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: internal-service.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: router-deployment.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: tests/isolation.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: users-serviceaccount.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: users-networkpolicy.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: router-pdb.yaml
+
+  - it: cuts a long release name without knoggin the same way
+    release:
+      name: memory-0123456789-0123456789-0123456789-0123456789-ab
+    set:
+      admin.args: [admin, selftest]
+    asserts:
+      - equal: { path: metadata.name, value: memory-0123456789-0123456789-0123456789-01-lifecycle }
+        template: lifecycle-cronjob.yaml
+      - matchRegex: { path: metadata.name, pattern: "^.{1,63}$" }
+        template: admin-job.yaml
+
+  - it: refuses a default users namespace name longer than 63 characters
+    release:
+      namespace: memory-0123456789-0123456789-0123456789-0123456789-abcdefgh
+    asserts:
+      - failedTemplate:
+          errorPattern: "is longer than 63 characters; set users.namespace.name"

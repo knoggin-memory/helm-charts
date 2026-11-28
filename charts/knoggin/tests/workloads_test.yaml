@@ -11,6 +11,9 @@ tests:
     asserts:
       - equal: { path: spec.replicas, value: 2 }
       - equal: { path: spec.strategy.rollingUpdate.maxUnavailable, value: 0 }
+      - equal: { path: spec.strategy.rollingUpdate.maxSurge, value: 1 }
+      - equal: { path: spec.template.spec.enableServiceLinks, value: false }
+      - matchRegex: { path: 'spec.template.metadata.annotations["checksum/config"]', pattern: "^[0-9a-f]{64}$" }
       - equal: { path: spec.template.spec.terminationGracePeriodSeconds, value: 150 }
       - equal: { path: spec.template.spec.automountServiceAccountToken, value: true }
       - equal: { path: spec.template.spec.serviceAccountName, value: knoggin-router }
@@ -52,6 +55,78 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
           content: { name: secrets, mountPath: /run/secrets/knoggin, readOnly: true }
+
+  - it: runs admin commands as the router, with its config, its Secret read-only and its settings
+    set:
+      admin.args: [admin, rotate-master-key]
+      imagePullSecrets: [reg]
+      router.extraEnv: [{ name: KNOGGIN_A, value: "1" }]
+      lifecycle.extraEnv: [{ name: KNOGGIN_B, value: "2" }]
+    asserts:
+      - equal:
+          path: spec.template.spec
+          value:
+            restartPolicy: Never
+            serviceAccountName: knoggin-router
+            automountServiceAccountToken: true
+            enableServiceLinks: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              fsGroup: 65532
+              seccompProfile: { type: RuntimeDefault }
+            imagePullSecrets: [{ name: reg }]
+            containers:
+              - name: admin
+                image: "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+                imagePullPolicy: IfNotPresent
+                args: [admin, rotate-master-key]
+                env: [{ name: KNOGGIN_A, value: "1" }]
+                securityContext:
+                  privileged: false
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities: { drop: [ALL] }
+                volumeMounts:
+                  - { name: config, mountPath: /etc/knoggin/config.toml, subPath: config.toml, readOnly: true }
+                  - { name: secrets, mountPath: /run/secrets/knoggin, readOnly: true }
+            volumes:
+              - { name: config, configMap: { name: knoggin } }
+              - { name: secrets, secret: { secretName: knoggin, defaultMode: 0440 } }
+        template: admin-job.yaml
+      - equal:
+          path: spec.template.spec
+          value:
+            restartPolicy: Never
+            serviceAccountName: knoggin-router
+            automountServiceAccountToken: true
+            enableServiceLinks: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              fsGroup: 65532
+              seccompProfile: { type: RuntimeDefault }
+            imagePullSecrets: [{ name: reg }]
+            containers:
+              - name: admin
+                image: "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+                imagePullPolicy: IfNotPresent
+                args: [admin, retire-before, now, --wait, "300", --stop-all]
+                env: [{ name: KNOGGIN_A, value: "1" }]
+                securityContext:
+                  privileged: false
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities: { drop: [ALL] }
+                volumeMounts:
+                  - { name: config, mountPath: /etc/knoggin/config.toml, subPath: config.toml, readOnly: true }
+                  - { name: secrets, mountPath: /run/secrets/knoggin, readOnly: true }
+            volumes:
+              - { name: config, configMap: { name: knoggin } }
+              - { name: secrets, secret: { secretName: knoggin, defaultMode: 0440 } }
+        template: pre-delete-hook.yaml
 
   - it: renders sidecars as native sidecars on the router, the lifecycle job and the admin Jobs
     set:

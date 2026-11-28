@@ -52,7 +52,7 @@ spec:
       ports:
         - { port: 53, protocol: UDP }
         - { port: 53, protocol: TCP }
-    {{- with .Values.networkPolicy.routerEgress.to }}
+    {{- with .Values.networkPolicy.routerEgress.rules }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
   {{- end }}
