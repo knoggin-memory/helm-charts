@@ -8,13 +8,13 @@ release:
 templates:
   - users-admission-policy.yaml
 tests:
-  - it: denies, and fails closed, for CREATE and UPDATE of pods but not their subresources
+  - it: denies, and fails closed, for CREATE and UPDATE of pods and pod status updates, but no other subresource
     documentIndex: 0
     asserts:
       - equal: { path: spec.failurePolicy, value: Fail }
       - equal:
           path: spec.matchConstraints.resourceRules
-          value: [{ apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }]
+          value: [{ apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/status] }]
 
   - it: binds to the users namespace only, and denies
     documentIndex: 1
@@ -143,7 +143,7 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).isEqualTo(quantity(\"1000m\")))"
+            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).compareTo(quantity(\"1000m\")) == 0)"
             message: "a user pod's CPU limit is 1000m"
       - contains:
           path: spec.validations
@@ -158,8 +158,8 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || !has(object.spec.priorityClassName)"
-            message: "a user pod has no priority class"
+            expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
+            message: "a user pod has no system priority class"
       - contains:
           path: spec.validations
           content:
@@ -168,7 +168,7 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "variables.create || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
+            expression: "variables.create || variables.status || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
             message: "a pod's images do not change"
       - contains:
           path: spec.validations
@@ -298,8 +298,8 @@ tests:
       - notContains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || !has(object.spec.priorityClassName)"
-            message: "a user pod has no priority class"
+            expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
+            message: "a user pod has no system priority class"
 
   - it: pins the CPU limit to users.cpu.limitMillis
     documentIndex: 0
@@ -309,5 +309,29 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).isEqualTo(quantity(\"1500m\")))"
+            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).compareTo(quantity(\"1500m\")) == 0)"
             message: "a user pod's CPU limit is 1500m"
+
+  - it: without users.priorityClassName allows the cluster's default class but no system class
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
+            message: "a user pod has no system priority class"
+
+  - it: checks status updates for label changes only
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.variables
+          content: { name: status, expression: "request.subResource == 'status'" }
+      - contains:
+          path: spec.validations
+          content:
+            expression: "variables.create || object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})"
+            message: "a pod's labels do not change, so no pod can join the user pods' network policy later"
+      - matchRegex:
+          path: spec.validations[?(@.message == "a pod's images do not change")].expression
+          pattern: "^variables.create \\|\\| variables.status \\|\\| "

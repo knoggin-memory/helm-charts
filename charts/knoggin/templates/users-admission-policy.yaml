@@ -15,8 +15,8 @@
 {{- $defaultTolerations := "(t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute')" }}
 # Pins the shape of user pods in the users namespace, whatever made the request: a
 # forged launch spec, a broken router, another principal or an injector added later.
-# Only CREATE and UPDATE of pods themselves are matched, not subresources, so a cluster
-# admin can still attach a debug container.
+# CREATE and UPDATE of pods are matched, and status updates only for the label rule; no
+# other subresource is, so a cluster admin can still attach a debug container.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -30,10 +30,12 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        resources: ["pods", "pods/status"]
   variables:
     - name: create
       expression: "request.operation == 'CREATE'"
+    - name: status
+      expression: "request.subResource == 'status'"
     - name: user
       expression: "object.metadata.?labels[?'app.kubernetes.io/component'].orValue('') == 'user'"
     - name: userCreate
@@ -96,7 +98,7 @@ spec:
       message: "a user pod's container is unprivileged, cannot gain privileges, has a read-only root, and drops every capability"
     - expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].orValue('') != '' && c.?resources.?requests[?'memory'].orValue('') == c.?resources.?limits[?'memory'].orValue(''))"
       message: "a user pod's memory request equals its limit"
-    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).isEqualTo(quantity(%s)))" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).compareTo(quantity(%s)) == 0)" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
       message: {{ printf "a user pod's CPU limit is %dm" (int $u.cpu.limitMillis) | quote }}
     # Where user pods run comes from the chart, never from the pod.
     - expression: "!variables.userCreate || (!has(object.spec.nodeName) && !has(object.spec.affinity) && object.spec.?schedulerName.orValue('default-scheduler') == 'default-scheduler')"
@@ -107,8 +109,10 @@ spec:
     - expression: {{ printf "!variables.userCreate || object.spec.?priorityClassName.orValue('') == %s" (quote $u.priorityClassName) | quote }}
       message: "a user pod's priority class is users.priorityClassName"
     {{- else }}
-    - expression: "!variables.userCreate || !has(object.spec.priorityClassName)"
-      message: "a user pod has no priority class"
+    # The API server may fill in the cluster's default class; only system classes are
+    # refused.
+    - expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
+      message: "a user pod has no system priority class"
     {{- end }}
     - expression: {{ printf "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, %s)" (join " || " (append $tolerations $defaultTolerations)) | quote }}
       message: "a user pod tolerates only users.tolerations and the two taints every pod tolerates"
@@ -117,7 +121,7 @@ spec:
       message: "a user pod carries each of users.tolerations"
     {{- end }}
     # Every pod, on UPDATE.
-    - expression: "variables.create || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
+    - expression: "variables.create || variables.status || (size(object.spec.containers) == size(oldObject.spec.containers) && object.spec.containers.all(c, oldObject.spec.containers.exists(o, o.name == c.name && o.image == c.image)) && object.spec.?initContainers.orValue([]).all(c, oldObject.spec.?initContainers.orValue([]).exists(o, o.name == c.name && o.image == c.image)))"
       message: "a pod's images do not change"
     - expression: "variables.create || object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})"
       message: "a pod's labels do not change, so no pod can join the user pods' network policy later"

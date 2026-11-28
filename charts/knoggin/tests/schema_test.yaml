@@ -135,3 +135,21 @@ tests:
       containers.memoryMib: 256
     asserts:
       - failedTemplate: { errorPattern: "memoryMib" }
+
+  - it: refuses a router egress rule with an empty destination list, which would allow everywhere
+    set:
+      networkPolicy.routerEgress: { restrict: true, rules: [{ to: [] }] }
+    asserts:
+      - failedTemplate: { errorPattern: "rules" }
+
+  - it: refuses a router egress rule without destinations
+    set:
+      networkPolicy.routerEgress: { restrict: true, rules: [{ ports: [{ port: 443, protocol: TCP }] }] }
+    asserts:
+      - failedTemplate: { errorPattern: "rules" }
+
+  - it: refuses an empty peer, which would match every pod
+    set:
+      router.ingressFrom: [{}]
+    asserts:
+      - failedTemplate: { errorPattern: "ingressFrom" }
