@@ -6,9 +6,29 @@ Run the isolation check now, and after every install and upgrade:
 
   helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
 
-A failure means user pods are not fenced off the network: the cluster's network plugin
-does not enforce NetworkPolicy there.
+The probe's exit code names the first check that failed:
+  10      the probe's own tools do not work, so its other checks prove nothing;
+  11-15   a user pod can reach the cluster API, DNS, its node, a cloud metadata or
+          credential address, or the internet: the cluster's network plugin does not
+          enforce NetworkPolicy there, so user pods are not fenced off the network.
 {{- if not (include "knoggin.clusterMode" .) }}
+  16      a user pod can reach the routers' public port: the same.
+  17      a user pod cannot reach the routers' link port: the policies or the routers
+          are broken, and user pods cannot start.
+{{- end }}
+
+Before you uninstall, stop client traffic (remove the Ingress or route) and stop the
+warm pool (helm upgrade --reuse-values --set containers.poolTarget=0). The uninstall
+hook parks every user and removes every user pod, but until Helm deletes the routers a
+request or the pool can start a new user pod. Keep the routers running for the hook:
+parked users save their memories through them.
+{{- if not (include "knoggin.clusterMode" .) }}
+
+This is a one-namespace install. Anyone who can create pods or read Secrets in
+{{ .Release.Namespace }} can read every key. Any pod made there, including one the
+routers make, can use the lifecycle service account, whose cloud identity may delete
+snapshots, and can mount any Secret in the namespace. A cluster install puts user pods
+in their own namespace under an admission policy instead.
 
 Pod Security holds only if the namespace carries the restricted labels. Someone who may
 label the namespace runs:

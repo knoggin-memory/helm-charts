@@ -13,7 +13,17 @@ tests:
       - matchRegexRaw:
           pattern: helm test knoggin -n knoggin
       - matchRegexRaw:
-          pattern: A failure means user pods are not fenced off the network
+          pattern: "11-15   a user pod can reach the cluster API"
+      - matchRegexRaw:
+          pattern: "10      the probe's own tools do not work"
+      - notMatchRegexRaw:
+          pattern: "  16  "
+      - matchRegexRaw:
+          pattern: "Before you uninstall, stop client traffic"
+      - matchRegexRaw:
+          pattern: "containers.poolTarget=0"
+      - notMatchRegexRaw:
+          pattern: "one-namespace install"
       - notMatchRegexRaw:
           pattern: pod-security.kubernetes.io/enforce
 
@@ -23,6 +33,12 @@ tests:
     asserts:
       - matchRegexRaw:
           pattern: kubectl label namespace knoggin pod-security.kubernetes.io/enforce=restricted
+      - matchRegexRaw:
+          pattern: "can use the lifecycle service account, whose cloud identity may delete"
+      - matchRegexRaw:
+          pattern: "and can mount any Secret in the namespace"
+      - matchRegexRaw:
+          pattern: "17      a user pod cannot reach the routers' link port"
 
   - it: with a users namespace made by the operator gives its Pod Security labels
     set:
