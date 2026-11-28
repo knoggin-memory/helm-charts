@@ -11,8 +11,6 @@
 {{- $op := default "Equal" .operator }}
 {{- $tolerations = append $tolerations (printf "(t.?key.orValue('') == %s && t.?operator.orValue('Equal') == %s && t.?value.orValue('') == %s && t.?effect.orValue('') == %s && !has(t.tolerationSeconds))" (quote .key) (quote $op) (quote (toString (default "" .value))) (quote .effect)) }}
 {{- end }}
-{{- /* The two the API server adds to every pod. */}}
-{{- $defaultTolerations := "(t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute')" }}
 # Pins the shape of user pods in the users namespace, whatever made the request: a
 # forged launch spec, a broken router, another principal or an injector added later.
 # CREATE and UPDATE of pods are matched, and status updates only for the label rule; no
@@ -98,13 +96,19 @@ spec:
       message: "a user pod's container is unprivileged, cannot gain privileges, has a read-only root, and drops every capability"
     - expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].orValue('') != '' && c.?resources.?requests[?'memory'].orValue('') == c.?resources.?limits[?'memory'].orValue(''))"
       message: "a user pod's memory request equals its limit"
-    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).compareTo(quantity(%s)) == 0)" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
-      message: {{ printf "a user pod's CPU limit is %dm" (int $u.cpu.limitMillis) | quote }}
-    # Where user pods run comes from the chart, never from the pod.
+    # At most, not equal: some clusters (GKE Autopilot) lower the limit to the request.
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
+      message: {{ printf "a user pod has a CPU limit of at most %dm" (int $u.cpu.limitMillis) | quote }}
+    # Where user pods run comes from the chart. The cluster may add node selector entries
+    # and tolerations of its own (a RuntimeClass, GKE Autopilot), so those are allowed
+    # beyond the chart's, except tolerations that would place a pod on control-plane or
+    # system nodes, or on every node.
     - expression: "!variables.userCreate || (!has(object.spec.nodeName) && !has(object.spec.affinity) && object.spec.?schedulerName.orValue('default-scheduler') == 'default-scheduler')"
       message: "a user pod names no node, no affinity and no other scheduler"
-    - expression: {{ printf "!variables.userCreate || object.spec.?nodeSelector.orValue({}) == %s" (toJson $u.nodeSelector) | quote }}
-      message: "a user pod's node selector is users.nodeSelector"
+    {{- range $k := keys $u.nodeSelector | sortAlpha }}
+    - expression: {{ printf "!variables.userCreate || object.spec.?nodeSelector[?%s].orValue('') == %s" (quote $k) (quote (toString (index $u.nodeSelector $k))) | quote }}
+      message: {{ printf "a user pod's node selector has %s=%v from users.nodeSelector" $k (index $u.nodeSelector $k) | quote }}
+    {{- end }}
     {{- if $u.priorityClassName }}
     - expression: {{ printf "!variables.userCreate || object.spec.?priorityClassName.orValue('') == %s" (quote $u.priorityClassName) | quote }}
       message: "a user pod's priority class is users.priorityClassName"
@@ -114,8 +118,8 @@ spec:
     - expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
       message: "a user pod has no system priority class"
     {{- end }}
-    - expression: {{ printf "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, %s)" (join " || " (append $tolerations $defaultTolerations)) | quote }}
-      message: "a user pod tolerates only users.tolerations and the two taints every pod tolerates"
+    - expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, !t.?key.orValue('').startsWith('node-role.kubernetes.io/') && t.?key.orValue('') != 'CriticalAddonsOnly' && !(t.?key.orValue('') == '' && t.?operator.orValue('Equal') == 'Exists'))"
+      message: "a user pod tolerates no control-plane or system taint, and not every taint"
     {{- range $tolerations }}
     - expression: {{ printf "!variables.userCreate || object.spec.?tolerations.orValue([]).exists(t, %s)" . | quote }}
       message: "a user pod carries each of users.tolerations"

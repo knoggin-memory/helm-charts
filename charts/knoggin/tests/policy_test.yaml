@@ -143,8 +143,8 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).compareTo(quantity(\"1000m\")) == 0)"
-            message: "a user pod's CPU limit is 1000m"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1000m\")) <= 0)"
+            message: "a user pod has a CPU limit of at most 1000m"
       - contains:
           path: spec.validations
           content:
@@ -153,18 +153,13 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.?nodeSelector.orValue({}) == {}"
-            message: "a user pod's node selector is users.nodeSelector"
-      - contains:
-          path: spec.validations
-          content:
             expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
             message: "a user pod has no system priority class"
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, (t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute'))"
-            message: "a user pod tolerates only users.tolerations and the two taints every pod tolerates"
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, !t.?key.orValue('').startsWith('node-role.kubernetes.io/') && t.?key.orValue('') != 'CriticalAddonsOnly' && !(t.?key.orValue('') == '' && t.?operator.orValue('Equal') == 'Exists'))"
+            message: "a user pod tolerates no control-plane or system taint, and not every taint"
       - contains:
           path: spec.validations
           content:
@@ -185,7 +180,7 @@ tests:
           content:
             expression: "!variables.create || variables.user || object.spec.?volumes.orValue([]).all(v, !has(v.secret) && v.?projected.?sources.orValue([]).all(s, !has(s.secret) && !has(s.serviceAccountToken)))"
             message: "no other pod here may mount a Secret or a service account token"
-      - lengthEqual: { path: spec.validations, count: 30 }
+      - lengthEqual: { path: spec.validations, count: 29 }
 
   - it: with no runtime class, requires the field to be unset
     documentIndex: 0
@@ -260,7 +255,7 @@ tests:
             expression: "!variables.create || request.userInfo.username != \"system:serviceaccount:knoggin:knoggin-router\" || variables.user"
             message: "the routers may create only user pods"
 
-  - it: pins where user pods run to the users values
+  - it: requires the users placement values and refuses tolerations for control-plane, system or every node
     documentIndex: 0
     set:
       users:
@@ -273,8 +268,8 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.?nodeSelector.orValue({}) == {\"pool\":\"users\"}"
-            message: "a user pod's node selector is users.nodeSelector"
+            expression: "!variables.userCreate || object.spec.?nodeSelector[?\"pool\"].orValue('') == \"users\""
+            message: "a user pod's node selector has pool=users from users.nodeSelector"
       - contains:
           path: spec.validations
           content:
@@ -283,8 +278,8 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, (t.?key.orValue('') == \"pool\" && t.?operator.orValue('Equal') == \"Equal\" && t.?value.orValue('') == \"users\" && t.?effect.orValue('') == \"NoSchedule\" && !has(t.tolerationSeconds)) || (t.?key.orValue('') == \"dedicated\" && t.?operator.orValue('Equal') == \"Exists\" && t.?value.orValue('') == \"\" && t.?effect.orValue('') == \"NoExecute\" && !has(t.tolerationSeconds)) || (t.?key.orValue('') in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] && t.?operator.orValue('') == 'Exists' && t.?effect.orValue('') == 'NoExecute'))"
-            message: "a user pod tolerates only users.tolerations and the two taints every pod tolerates"
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).all(t, !t.?key.orValue('').startsWith('node-role.kubernetes.io/') && t.?key.orValue('') != 'CriticalAddonsOnly' && !(t.?key.orValue('') == '' && t.?operator.orValue('Equal') == 'Exists'))"
+            message: "a user pod tolerates no control-plane or system taint, and not every taint"
       - contains:
           path: spec.validations
           content:
@@ -301,7 +296,7 @@ tests:
             expression: "!variables.userCreate || !object.spec.?priorityClassName.orValue('').startsWith('system-')"
             message: "a user pod has no system priority class"
 
-  - it: pins the CPU limit to users.cpu.limitMillis
+  - it: bounds the CPU limit by users.cpu.limitMillis and requires one
     documentIndex: 0
     set:
       users.cpu.limitMillis: 1500
@@ -309,8 +304,8 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, quantity(c.?resources.?limits[?'cpu'].orValue('0')).compareTo(quantity(\"1500m\")) == 0)"
-            message: "a user pod's CPU limit is 1500m"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1500m\")) <= 0)"
+            message: "a user pod has a CPU limit of at most 1500m"
 
   - it: without users.priorityClassName allows the cluster's default class but no system class
     documentIndex: 0
