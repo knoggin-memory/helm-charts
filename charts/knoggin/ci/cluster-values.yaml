@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Cluster mode on the local test cluster. The kind job sets image.digest to the image it
+# builds.
+installMode: cluster
+image:
+  repository: ghcr.io/knoggin-memory/knoggin
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+server:
+  publicUrl: https://knoggin.test
+auth:
+  issuer: https://signin.test
+  webClientId: knoggin-web
+  adminEmails: [admin@knoggin.test]
+storage:
+  bucket: knoggin
+  region: us-east-1
+  endpointUrl: http://object-store.knoggin-deps.svc:8333
+  forcePathStyle: true
+secrets:
+  existingSecret: knoggin
+  existingLifecycleSecret: knoggin-lifecycle
+containers:
+  memoryMib: 1024
+  poolTarget: 1
+  max: 4
+router:
+  replicas: 1

@@ -1,0 +1,15 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+# The lifecycle job takes no inbound traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "knoggin.lifecycleName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: lifecycle
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "knoggin.selector" (list . "lifecycle") | nindent 6 }}
+  policyTypes: [Ingress]

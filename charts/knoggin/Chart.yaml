@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: knoggin
+description: Knoggin, a memory server for AI agents, on Kubernetes. Installs the routers, the lifecycle job and the network and admission fence around user pods.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.33.0-0"
+home: https://github.com/knoggin-memory/knoggin
+sources:
+  - https://github.com/knoggin-memory/knoggin
+  - https://github.com/knoggin-memory/helm-charts
+annotations:
+  artifacthub.io/license: Apache-2.0

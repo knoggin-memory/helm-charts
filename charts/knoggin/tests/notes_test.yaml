@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the install notes
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+templates:
+  - NOTES.txt
+tests:
+  - it: tells the installer to run helm test after every install and upgrade
+    asserts:
+      - matchRegexRaw:
+          pattern: helm test knoggin -n knoggin
+      - matchRegexRaw:
+          pattern: "11-15   a user pod can reach the cluster API"
+      - matchRegexRaw:
+          pattern: "10      the probe's own tools do not work"
+      - notMatchRegexRaw:
+          pattern: "  16  "
+      - matchRegexRaw:
+          pattern: "Before you uninstall, stop client traffic"
+      - matchRegexRaw:
+          pattern: "containers.poolTarget=0"
+      - notMatchRegexRaw:
+          pattern: "one-namespace install"
+      - notMatchRegexRaw:
+          pattern: pod-security.kubernetes.io/enforce
+
+  - it: in namespace mode gives the Pod Security labels to set
+    set:
+      installMode: namespace
+    asserts:
+      - matchRegexRaw:
+          pattern: kubectl label namespace knoggin pod-security.kubernetes.io/enforce=restricted
+      - matchRegexRaw:
+          pattern: "can use the lifecycle service account, whose cloud identity may delete"
+      - matchRegexRaw:
+          pattern: "and can mount any Secret in the namespace"
+      - matchRegexRaw:
+          pattern: "17      a user pod cannot reach the routers' link port"
+
+  - it: with a users namespace made by the operator gives its Pod Security labels
+    set:
+      users.namespace: { create: false, name: memory-users }
+    asserts:
+      - matchRegexRaw:
+          pattern: kubectl label namespace memory-users pod-security.kubernetes.io/enforce=restricted

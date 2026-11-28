@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# The values every install must give, for the unit suites.
+image:
+  digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+server:
+  publicUrl: https://memory.example.com
+auth:
+  issuer: https://auth.example.com
+  webClientId: knoggin-web
+storage:
+  bucket: knoggin-snapshots
+secrets:
+  existingSecret: knoggin
+  existingLifecycleSecret: knoggin-lifecycle

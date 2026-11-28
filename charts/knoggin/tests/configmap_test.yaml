@@ -1,0 +1,435 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: the router config
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+templates:
+  - configmap.yaml
+tests:
+  - it: is exactly this with only the required values
+    asserts:
+      - equal:
+          path: data["config.toml"]
+          value: |
+            [server]
+            bind = "0.0.0.0:8080"
+            public_url = "https://memory.example.com"
+            trusted_proxies = []
+            image_digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+            [auth]
+            mode = "oauth"
+            issuer = "https://auth.example.com"
+            web_client_id = "knoggin-web"
+            web_client_secret_file = "/run/secrets/knoggin/web_client_secret"
+            audiences = []
+            admin_subjects = []
+            admin_emails = []
+            allowed_emails = []
+            allowed_email_domains = []
+
+            [log]
+            format = "json"
+
+            [state]
+            backend = "postgres"
+            postgres_url_file = "/run/secrets/knoggin/postgres_url"
+            postgres_doc_key_file = "/run/secrets/knoggin/state_key"
+
+            [storage]
+            bucket = "knoggin-snapshots"
+            force_path_style = false
+            credentials_file = "/run/secrets/knoggin/s3_credentials"
+
+            [keys]
+            provider = "key_file"
+            master_key_file = "/run/secrets/knoggin/master_key"
+
+            [launcher]
+            kind = "kubernetes"
+
+            [launcher.kubernetes]
+            namespace = "knoggin-users"
+            instance = "knoggin"
+            image = "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            service_account = "knoggin-user"
+            cpu_request_millis = 100
+            cpu_limit_millis = 1000
+
+            [containers]
+            runtime = ""
+            memory_mib = 1536
+            pool_target = 2
+            max = 20
+            idle_seconds = 600
+            max_lifetime_hours = 24
+            start_seconds = 300
+
+            [internal]
+            router_url = "https://knoggin-internal.knoggin.svc:8443"
+            secret_file = "/run/secrets/knoggin/internal_secret"
+            cert_file = "/run/secrets/knoggin/internal_cert.pem"
+            key_file = "/run/secrets/knoggin/internal_key.pem"
+
+  - it: is exactly this with every chart value set
+    set:
+      server.trustedProxies: [10.0.0.0/16, 192.168.0.0/24]
+      auth:
+        issuer: https://auth.example.com
+        webClientId: knoggin-web
+        providerName: Example
+        audiences: [https://memory.example.com]
+        adminSubjects: [user_admin]
+        adminEmails: [admin@example.com]
+        allowedEmails: [guest@other.example]
+        allowedEmailDomains: [example.com]
+      metrics: { enabled: true, from: [{ namespaceSelector: {}, podSelector: {} }] }
+      state.postgresLifecycleRole: knoggin_lifecycle
+      storage: { bucket: knoggin-snapshots, region: eu-west-1, endpointUrl: "https://objects.example.com", forcePathStyle: true }
+      image.repository: registry.example.com/knoggin
+      users:
+        namespace: { name: memory-users }
+        runtimeClassName: gvisor
+        cpu: { requestMillis: 250, limitMillis: 2000 }
+        priorityClassName: knoggin-users
+        nodeSelector: { sandbox.gke.io/runtime: gvisor, pool: users }
+        tolerations:
+          - { key: sandbox.gke.io/runtime, operator: Equal, value: gvisor, effect: NoSchedule }
+          - { key: dedicated, operator: Exists, effect: NoExecute }
+          - { key: tier, value: memory, effect: PreferNoSchedule }
+        imagePullSecrets: [registry]
+        hostUsers: false
+        readNodes: true
+      containers: { memoryMib: 2048, poolTarget: 3, max: 40, idleSeconds: 300, maxLifetimeHours: 12, startSeconds: 600 }
+    asserts:
+      - equal:
+          path: data["config.toml"]
+          value: |
+            [server]
+            bind = "0.0.0.0:8080"
+            public_url = "https://memory.example.com"
+            trusted_proxies = ["10.0.0.0/16","192.168.0.0/24"]
+            image_digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+            [auth]
+            mode = "oauth"
+            issuer = "https://auth.example.com"
+            provider_name = "Example"
+            web_client_id = "knoggin-web"
+            web_client_secret_file = "/run/secrets/knoggin/web_client_secret"
+            audiences = ["https://memory.example.com"]
+            admin_subjects = ["user_admin"]
+            admin_emails = ["admin@example.com"]
+            allowed_emails = ["guest@other.example"]
+            allowed_email_domains = ["example.com"]
+
+            [log]
+            format = "json"
+
+            [metrics]
+            bind = "0.0.0.0:9091"
+
+            [state]
+            backend = "postgres"
+            postgres_url_file = "/run/secrets/knoggin/postgres_url"
+            postgres_doc_key_file = "/run/secrets/knoggin/state_key"
+            postgres_lifecycle_role = "knoggin_lifecycle"
+
+            [storage]
+            bucket = "knoggin-snapshots"
+            region = "eu-west-1"
+            endpoint_url = "https://objects.example.com"
+            force_path_style = true
+            credentials_file = "/run/secrets/knoggin/s3_credentials"
+
+            [keys]
+            provider = "key_file"
+            master_key_file = "/run/secrets/knoggin/master_key"
+
+            [launcher]
+            kind = "kubernetes"
+
+            [launcher.kubernetes]
+            namespace = "memory-users"
+            instance = "knoggin"
+            image = "registry.example.com/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            service_account = "knoggin-user"
+            cpu_request_millis = 250
+            cpu_limit_millis = 2000
+            priority_class = "knoggin-users"
+            node_selector = ["pool=users","sandbox.gke.io/runtime=gvisor"]
+            tolerations = ["sandbox.gke.io/runtime=gvisor:NoSchedule","dedicated:NoExecute","tier=memory:PreferNoSchedule"]
+            image_pull_secrets = ["registry"]
+            host_users = false
+            read_nodes = true
+
+            [containers]
+            runtime = "gvisor"
+            memory_mib = 2048
+            pool_target = 3
+            max = 40
+            idle_seconds = 300
+            max_lifetime_hours = 12
+            start_seconds = 600
+
+            [internal]
+            router_url = "https://knoggin-internal.knoggin.svc:8443"
+            secret_file = "/run/secrets/knoggin/internal_secret"
+            cert_file = "/run/secrets/knoggin/internal_cert.pem"
+            key_file = "/run/secrets/knoggin/internal_key.pem"
+
+  - it: on AWS reads the state from DynamoDB and the master key from KMS, and the bucket through workload identity
+    set:
+      state: { backend: dynamodb, dynamodbTable: knoggin-state }
+      keys: { provider: kms, kmsKeyId: "arn:aws:kms:us-east-1:111122223333:key/abc" }
+      storage: { region: us-east-1, credentialsFromSecret: false }
+    asserts:
+      - equal:
+          path: data["config.toml"]
+          value: |
+            [server]
+            bind = "0.0.0.0:8080"
+            public_url = "https://memory.example.com"
+            trusted_proxies = []
+            image_digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+            [auth]
+            mode = "oauth"
+            issuer = "https://auth.example.com"
+            web_client_id = "knoggin-web"
+            web_client_secret_file = "/run/secrets/knoggin/web_client_secret"
+            audiences = []
+            admin_subjects = []
+            admin_emails = []
+            allowed_emails = []
+            allowed_email_domains = []
+
+            [log]
+            format = "json"
+
+            [state]
+            backend = "dynamodb"
+            dynamodb_table = "knoggin-state"
+
+            [storage]
+            bucket = "knoggin-snapshots"
+            region = "us-east-1"
+            force_path_style = false
+
+            [keys]
+            provider = "kms"
+            kms_key_id = "arn:aws:kms:us-east-1:111122223333:key/abc"
+
+            [launcher]
+            kind = "kubernetes"
+
+            [launcher.kubernetes]
+            namespace = "knoggin-users"
+            instance = "knoggin"
+            image = "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            service_account = "knoggin-user"
+            cpu_request_millis = 100
+            cpu_limit_millis = 1000
+
+            [containers]
+            runtime = ""
+            memory_mib = 1536
+            pool_target = 2
+            max = 20
+            idle_seconds = 600
+            max_lifetime_hours = 24
+            start_seconds = 300
+
+            [internal]
+            router_url = "https://knoggin-internal.knoggin.svc:8443"
+            secret_file = "/run/secrets/knoggin/internal_secret"
+            cert_file = "/run/secrets/knoggin/internal_cert.pem"
+            key_file = "/run/secrets/knoggin/internal_key.pem"
+
+  - it: on Google Cloud uses GCS, Cloud KMS and a lifecycle database role, with no bucket credentials
+    set:
+      state.postgresLifecycleRole: knoggin_lifecycle
+      keys: { provider: cloud_kms, cloudKmsKey: projects/example/locations/us/keyRings/k/cryptoKeys/master }
+      storage: { provider: gcs, credentialsFromSecret: false, routerMayDelete: true }
+    asserts:
+      - equal:
+          path: data["config.toml"]
+          value: |
+            [server]
+            bind = "0.0.0.0:8080"
+            public_url = "https://memory.example.com"
+            trusted_proxies = []
+            image_digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+            [auth]
+            mode = "oauth"
+            issuer = "https://auth.example.com"
+            web_client_id = "knoggin-web"
+            web_client_secret_file = "/run/secrets/knoggin/web_client_secret"
+            audiences = []
+            admin_subjects = []
+            admin_emails = []
+            allowed_emails = []
+            allowed_email_domains = []
+
+            [log]
+            format = "json"
+
+            [state]
+            backend = "postgres"
+            postgres_url_file = "/run/secrets/knoggin/postgres_url"
+            postgres_doc_key_file = "/run/secrets/knoggin/state_key"
+            postgres_lifecycle_role = "knoggin_lifecycle"
+
+            [storage]
+            provider = "gcs"
+            bucket = "knoggin-snapshots"
+            force_path_style = false
+            router_may_delete = true
+
+            [keys]
+            provider = "cloud_kms"
+            cloud_kms_key = "projects/example/locations/us/keyRings/k/cryptoKeys/master"
+
+            [launcher]
+            kind = "kubernetes"
+
+            [launcher.kubernetes]
+            namespace = "knoggin-users"
+            instance = "knoggin"
+            image = "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            service_account = "knoggin-user"
+            cpu_request_millis = 100
+            cpu_limit_millis = 1000
+
+            [containers]
+            runtime = ""
+            memory_mib = 1536
+            pool_target = 2
+            max = 20
+            idle_seconds = 600
+            max_lifetime_hours = 24
+            start_seconds = 300
+
+            [internal]
+            router_url = "https://knoggin-internal.knoggin.svc:8443"
+            secret_file = "/run/secrets/knoggin/internal_secret"
+            cert_file = "/run/secrets/knoggin/internal_cert.pem"
+            key_file = "/run/secrets/knoggin/internal_key.pem"
+
+  - it: in namespace mode runs user pods in the release namespace
+    set:
+      installMode: namespace
+    asserts:
+      - equal:
+          path: data["config.toml"]
+          value: |
+            [server]
+            bind = "0.0.0.0:8080"
+            public_url = "https://memory.example.com"
+            trusted_proxies = []
+            image_digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+            [auth]
+            mode = "oauth"
+            issuer = "https://auth.example.com"
+            web_client_id = "knoggin-web"
+            web_client_secret_file = "/run/secrets/knoggin/web_client_secret"
+            audiences = []
+            admin_subjects = []
+            admin_emails = []
+            allowed_emails = []
+            allowed_email_domains = []
+
+            [log]
+            format = "json"
+
+            [state]
+            backend = "postgres"
+            postgres_url_file = "/run/secrets/knoggin/postgres_url"
+            postgres_doc_key_file = "/run/secrets/knoggin/state_key"
+
+            [storage]
+            bucket = "knoggin-snapshots"
+            force_path_style = false
+            credentials_file = "/run/secrets/knoggin/s3_credentials"
+
+            [keys]
+            provider = "key_file"
+            master_key_file = "/run/secrets/knoggin/master_key"
+
+            [launcher]
+            kind = "kubernetes"
+
+            [launcher.kubernetes]
+            namespace = "knoggin"
+            instance = "knoggin"
+            image = "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            service_account = "knoggin-user"
+            cpu_request_millis = 100
+            cpu_limit_millis = 1000
+
+            [containers]
+            runtime = ""
+            memory_mib = 1536
+            pool_target = 2
+            max = 20
+            idle_seconds = 600
+            max_lifetime_hours = 24
+            start_seconds = 300
+
+            [internal]
+            router_url = "https://knoggin-internal.knoggin.svc:8443"
+            secret_file = "/run/secrets/knoggin/internal_secret"
+            cert_file = "/run/secrets/knoggin/internal_cert.pem"
+            key_file = "/run/secrets/knoggin/internal_key.pem"
+  - it: refuses a toleration with tolerationSeconds
+    set:
+      users.tolerations: [{ key: a, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }]
+    asserts:
+      - failedTemplate:
+          errorPattern: has tolerationSeconds, which user pods cannot carry
+
+  - it: refuses a toleration with no key
+    set:
+      users.tolerations: [{ operator: Exists, effect: NoSchedule }]
+    asserts:
+      - failedTemplate:
+          errorPattern: has no key
+
+  - it: refuses a CPU limit below the request
+    set:
+      users.cpu: { requestMillis: 500, limitMillis: 200 }
+    asserts:
+      - failedTemplate:
+          errorMessage: users.cpu.limitMillis must be at least users.cpu.requestMillis
+
+  - it: refuses metrics without peers that may scrape them
+    set:
+      metrics.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: metrics.enabled needs metrics.from
+
+  - it: refuses a toleration with operator Exists and a value
+    set:
+      users.tolerations: [{ key: a, operator: Exists, value: b, effect: NoSchedule }]
+    asserts:
+      - failedTemplate:
+          errorPattern: has operator Exists and a value
+
+  - it: refuses a toleration with no effect
+    set:
+      users.tolerations: [{ key: a, operator: Exists }]
+    asserts:
+      - failedTemplate:
+          errorPattern: needs an effect
+
+  - it: refuses users.nodeSelector that picks one node
+    set:
+      users.nodeSelector: { kubernetes.io/hostname: node-1 }
+    asserts:
+      - failedTemplate:
+          errorMessage: "users.nodeSelector: kubernetes.io/hostname would pick one node or a node role"

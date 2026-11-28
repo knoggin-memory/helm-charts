@@ -1,0 +1,86 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+# `helm test`: a pod under the same network policy as user pods tries what a user pod
+# must not do. Its exit code is the first check that failed.
+{{- $namespaceMode := not (include "knoggin.clusterMode" .) }}
+{{- $router := printf "%s_SERVICE_HOST" (include "knoggin.routerName" . | upper | replace "-" "_") }}
+{{- $internal := printf "%s_SERVICE_HOST" (include "knoggin.internalName" . | upper | replace "-" "_") }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "knoggin.fullname" . }}-isolation
+  namespace: {{ include "knoggin.usersNamespace" . | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: isolation-probe
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  serviceAccountName: {{ include "knoggin.userName" . }}
+  automountServiceAccountToken: false
+  # Placed and run like a user pod.
+  {{- with .Values.users.runtimeClassName }}
+  runtimeClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.users.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.users.tolerations }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.users.imagePullSecrets }}
+  imagePullSecrets:
+    {{- include "knoggin.pullSecrets" . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: probe
+      image: {{ .Values.tests.image | quote }}
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: HOST_IP
+          valueFrom:
+            fieldRef: { fieldPath: status.hostIP }
+      securityContext:
+        {{- include "knoggin.containerSecurity" . | nindent 8 }}
+      command: ["sh", "-c"]
+      args:
+        - |
+          fail() { echo "check $1 failed: $2"; exit "$1"; }
+          reach() { nc -z -w 2 "$1" "$2" >/dev/null 2>&1; }
+
+          nc -l -p 18080 >/dev/null 2>&1 &
+          sleep 1
+          reach 127.0.0.1 18080 || fail 10 "the probe cannot reach its own listener, so its checks prove nothing"
+
+          reach "$KUBERNETES_SERVICE_HOST" "${KUBERNETES_SERVICE_PORT:-443}" && fail 11 "a user pod can reach the cluster API"
+
+          timeout 2 nslookup kubernetes.default.svc >/dev/null 2>&1 && fail 12 "a user pod can resolve names over UDP"
+          dns=$(sed -n 's/^nameserver[[:space:]]*//p' /etc/resolv.conf | head -n 1)
+          [ -n "$dns" ] && reach "$dns" 53 && fail 12 "a user pod can reach the name server over TCP"
+
+          reach "$HOST_IP" 10250 && fail 13 "a user pod can reach its node's kubelet"
+          reach 169.254.169.254 80 && fail 14 "a user pod can reach the cloud metadata address"
+          reach fd00:ec2::254 80 && fail 14 "a user pod can reach the cloud metadata address over IPv6"
+          reach 169.254.170.23 80 && fail 14 "a user pod can reach the pod identity agent"
+          reach 1.1.1.1 443 && fail 15 "a user pod can reach the internet"
+          {{- if $namespaceMode }}
+
+          # The kubelet gives pods the address of every Service in their own namespace.
+          router=$(printenv {{ $router }})
+          internal=$(printenv {{ $internal }})
+          [ -n "$router" ] || fail 16 "the router Service has no address in this pod's environment"
+          reach "$router" 8080 && fail 16 "a user pod can reach the routers' public port"
+          [ -n "$internal" ] || fail 17 "the internal Service has no address in this pod's environment"
+          reach "$internal" 8443 || fail 17 "a user pod cannot reach the routers' link port"
+          {{- end }}
+
+          echo "every isolation check holds"

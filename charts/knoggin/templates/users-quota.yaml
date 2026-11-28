@@ -1,0 +1,15 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+{{- if include "knoggin.clusterMode" . }}
+# A backstop above containers.max, with a little room, for example for the helm test
+# probe.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "knoggin.userName" . }}
+  namespace: {{ include "knoggin.usersNamespace" . | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+spec:
+  hard:
+    pods: {{ add (int .Values.containers.max) 3 | quote }}
+{{- end }}

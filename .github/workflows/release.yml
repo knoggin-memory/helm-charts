@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: Apache-2.0
+# Publishes a chart version when the owner pushes the tag knoggin-<chart version> and
+# approves the release environment: a signed OCI chart on GHCR with a build attestation.
+# A version is never replaced: a second run for the same version fails before pushing.
+name: release
+
+on:
+  push:
+    tags: ["knoggin-*"]
+
+permissions: {}
+
+# bash -eo pipefail: a failing command anywhere in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      REGISTRY: ghcr.io
+      REPOSITORY: ghcr.io/knoggin-memory/charts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci-tools.sh helm cosign
+
+      - name: Check the tag and the version rules
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version: *//p' charts/knoggin/Chart.yaml)
+          if [ "$TAG" != "knoggin-$version" ]; then
+            echo "::error::tag $TAG does not match chart version $version"
+            exit 1
+          fi
+          if ! grep -Eq '^  digest: "?sha256:[0-9a-f]{64}"?$' charts/knoggin/values.yaml; then
+            echo "::error::values.yaml has no image digest; run scripts/bump.sh first"
+            exit 1
+          fi
+          scripts/check-versions.sh
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$TOKEN" | helm registry login "$REGISTRY" --username "$ACTOR" --password-stdin
+          printf '%s' "$TOKEN" | cosign login "$REGISTRY" --username "$ACTOR" --password-stdin
+
+      - name: Refuse a version that is already published
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # Only a clear "not found" lets the release go on; any other error stops it, so a
+        # registry hiccup can never let a push replace a published version.
+        run: |
+          if out=$(helm show chart "oci://$REPOSITORY/knoggin" --version "$VERSION" 2>&1); then
+            echo "::error::knoggin $VERSION is already published; versions are never replaced"
+            exit 1
+          fi
+          if ! printf '%s\n' "$out" | grep -Eqi 'not found|manifest unknown|name unknown'; then
+            printf '%s\n' "$out"
+            echo "::error::could not tell whether knoggin $VERSION is published"
+            exit 1
+          fi
+
+      - name: Package and push
+        id: push
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          helm package charts/knoggin --destination "$RUNNER_TEMP/dist"
+          out=$(helm push "$RUNNER_TEMP/dist/knoggin-$VERSION.tgz" "oci://$REPOSITORY" 2>&1)
+          printf '%s\n' "$out"
+          digest=$(printf '%s\n' "$out" | sed -n 's/^Digest: *//p')
+          printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Sign
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$REPOSITORY/knoggin@$DIGEST"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/knoggin-memory/charts/knoggin
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

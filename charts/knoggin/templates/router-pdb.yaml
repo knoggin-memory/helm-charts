@@ -1,0 +1,16 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+{{- if gt (int .Values.router.replicas) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "knoggin.routerName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: router
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "knoggin.selector" (list . "router") | nindent 6 }}
+{{- end }}

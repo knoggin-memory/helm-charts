@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: Apache-2.0
+# Values for the Knoggin chart. values.schema.json refuses any key not listed here.
+
+# "cluster": a cluster admin installs; user pods run in their own namespace, fenced by an
+# admission policy, a pod quota and a default-deny network policy.
+# "namespace": someone with the admin role in one namespace installs; user pods run in
+# the release namespace, with no cluster-wide object at all.
+installMode: cluster
+
+image:
+  repository: ghcr.io/knoggin-memory/knoggin
+  # sha256:<64 hex>. Every chart release sets it; an install without one is refused.
+  digest: ""
+# Secret names, for the router, lifecycle and admin pods.
+imagePullSecrets: []
+
+server:
+  # The exact address users and agents use, such as https://memory.example.com.
+  # Access tokens are bound to it, so the Ingress or route must not rewrite paths.
+  publicUrl: ""
+  # CIDRs of the ingress controller or load balancer that sets X-Forwarded-For.
+  trustedProxies: []
+
+auth:
+  issuer: ""
+  providerName: ""
+  webClientId: ""
+  audiences: []
+  adminSubjects: []
+  adminEmails: []
+  allowedEmails: []
+  allowedEmailDomains: []
+
+state:
+  # postgres or dynamodb.
+  backend: postgres
+  dynamodbTable: ""
+  # Written to the config only when set.
+  postgresLifecycleRole: ""
+
+keys:
+  # key_file, kms or cloud_kms.
+  provider: key_file
+  kmsKeyId: ""
+  cloudKmsKey: ""
+
+storage:
+  # "" for S3 or an S3-compatible store; "gcs" for Google Cloud Storage.
+  provider: ""
+  bucket: ""
+  region: ""
+  endpointUrl: ""
+  forcePathStyle: false
+  # Read the bucket credentials from the Secrets (key s3_credentials). false with
+  # workload identity.
+  credentialsFromSecret: true
+  # Only for stores that cannot give the router a credential that writes but cannot
+  # delete.
+  routerMayDelete: false
+
+secrets:
+  # Made by you before the install; the chart never makes a Secret or a key.
+  existingSecret: ""
+  existingLifecycleSecret: ""
+
+containers:
+  memoryMib: 1536
+  poolTarget: 2
+  max: 20
+  idleSeconds: 600
+  maxLifetimeHours: 24
+  # A new node may have to start and pull the image first.
+  startSeconds: 300
+
+users:
+  namespace:
+    # cluster mode only. With create: false, make the namespace yourself and give it
+    # the restricted Pod Security labels.
+    create: true
+    # Default: <release namespace>-users.
+    name: ""
+  # "" uses the cluster's default runtime. "gvisor" or a Kata class for a stronger wall;
+  # the router refuses to start if the class does not exist.
+  runtimeClassName: ""
+  cpu:
+    requestMillis: 100
+    limitMillis: 1000
+  priorityClassName: ""
+  nodeSelector: {}
+  # Kubernetes tolerations, each with a key and an effect, and no tolerationSeconds.
+  tolerations: []
+  # Secret names in the namespace where user pods run.
+  imagePullSecrets: []
+  # false runs user pods in their own user namespace (Kubernetes 1.33 or newer, and a
+  # runtime that supports it).
+  hostUsers: true
+  # cluster mode only: lets the routers read nodes.
+  readNodes: false
+
+router:
+  replicas: 2
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  serviceAccount:
+    # For IRSA, EKS Pod Identity or GKE Workload Identity.
+    annotations: {}
+  # Containers that run beside the router for its whole life, such as a database proxy.
+  # They become native sidecars (init containers with restartPolicy Always).
+  sidecars: []
+  # NetworkPolicy peers that may reach port 8080. Empty: from anywhere.
+  ingressFrom: []
+  # name/value pairs. Any setting the chart has no value for, as KNOGGIN_<SECTION>__<KEY>.
+  # A setting that names a secret file points at /run/secrets/knoggin/<key>.
+  extraEnv: []
+
+lifecycle:
+  schedule: "*/10 * * * *"
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  serviceAccount:
+    annotations: {}
+  sidecars: []
+  extraEnv: []
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls: []
+  annotations: {}
+
+httpRoute:
+  enabled: false
+  parentRefs: []
+  hostnames: []
+
+metrics:
+  # Serves Prometheus text on port 9091. It has no sign-in, so `from` names the
+  # NetworkPolicy peers that may scrape it, and is required when this is on.
+  enabled: false
+  from: []
+
+networkPolicy:
+  routerEgress:
+    # false leaves router egress open. true allows only user pods on 8443, cluster DNS,
+    # and the NetworkPolicy egress rules in `rules`, which must then cover the cluster API,
+    # the database, the bucket, the key service and the sign-in provider.
+    restrict: false
+    rules: []
+
+admin:
+  # A command to run while the routers are stopped, such as ["admin", "<command>"].
+  # Empty: no admin Job.
+  args: []
+
+tests:
+  # The `helm test` isolation probe. busybox 1.37.0.
+  image: busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+
+# More manifests to install with the chart. Each is rendered with tpl.
+extraObjects: []

@@ -1,0 +1,93 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "knoggin.routerName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: router
+spec:
+  replicas: {{ int .Values.router.replicas }}
+  selector:
+    matchLabels:
+      {{- include "knoggin.selector" (list . "router") | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        {{- include "knoggin.labels" . | nindent 8 }}
+        app.kubernetes.io/component: router
+      annotations:
+        # A config change rolls the routers. A changed Secret needs a rollout restart.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.router.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "knoggin.routerName" . }}
+      # The router calls the cluster API to start and stop user pods.
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 150
+      securityContext:
+        {{- include "knoggin.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- include "knoggin.pullSecrets" . | nindent 8 }}
+      {{- end }}
+      topologySpreadConstraints:
+        {{- range list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - topologyKey: {{ . }}
+          maxSkew: 1
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "knoggin.selector" (list $ "router") | nindent 14 }}
+        {{- end }}
+      {{- with .Values.router.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.router.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.router.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.router.sidecars }}
+      initContainers:
+        {{- include "knoggin.sidecars" . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: router
+          image: {{ include "knoggin.image" . | quote }}
+          imagePullPolicy: IfNotPresent
+          args: ["router"]
+          ports:
+            - { name: http, containerPort: 8080, protocol: TCP }
+            - { name: link, containerPort: 8443, protocol: TCP }
+            {{- if .Values.metrics.enabled }}
+            - { name: metrics, containerPort: 9091, protocol: TCP }
+            {{- end }}
+          {{- with .Values.router.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.router.resources | nindent 12 }}
+          securityContext:
+            {{- include "knoggin.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            {{- include "knoggin.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "knoggin.volumes" (list . .Values.secrets.existingSecret) | nindent 8 }}

@@ -1,0 +1,31 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+{{- if and (include "knoggin.clusterMode" .) .Values.users.readNodes }}
+{{- $name := printf "%s-%s-node-reader" .Release.Namespace (include "knoggin.fullname" .) | trunc 253 }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: router
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: router
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "knoggin.routerName" . }}
+    namespace: {{ .Release.Namespace | quote }}
+{{- end }}

@@ -1,0 +1,19 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+# Before Helm deletes the routers, every user parks and saves through them, and every
+# user pod is removed. A failed hook stops the uninstall.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "knoggin.fullname" . }}-uninstall
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: admin
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    {{- include "knoggin.adminPod" (list . (list "admin" "retire-before" "now" "--wait" "300" "--stop-all")) | nindent 4 }}

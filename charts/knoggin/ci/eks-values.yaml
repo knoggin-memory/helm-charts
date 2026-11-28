@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Rendered only: a typical EKS install with DynamoDB, KMS and S3 through EKS Pod Identity.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+server:
+  publicUrl: https://memory.example.com
+  trustedProxies: [10.0.0.0/16]
+auth:
+  issuer: https://auth.example.com
+  webClientId: knoggin-web
+  adminSubjects: [user_admin]
+state:
+  backend: dynamodb
+  dynamodbTable: knoggin-state
+keys:
+  provider: kms
+  kmsKeyId: arn:aws:kms:us-east-1:111122223333:key/00000000-0000-0000-0000-000000000000
+storage:
+  bucket: knoggin-snapshots
+  region: us-east-1
+  credentialsFromSecret: false
+secrets:
+  existingSecret: knoggin
+  existingLifecycleSecret: knoggin-lifecycle
+ingress:
+  enabled: true
+  className: alb
+  host: memory.example.com
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip

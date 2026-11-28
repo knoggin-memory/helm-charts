@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: network policies
+values:
+  - ./values/required.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+tests:
+  - it: the default deny covers every pod of the users namespace, both ways
+    template: users-networkpolicy.yaml
+    documentIndex: 0
+    asserts:
+      - equal: { path: spec.podSelector, value: {} }
+      - equal: { path: spec.policyTypes, value: [Ingress, Egress] }
+      - notExists: { path: spec.ingress }
+      - notExists: { path: spec.egress }
+
+  - it: user pods and the probe talk to the routers' 8443 and nothing else
+    template: users-networkpolicy.yaml
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.podSelector
+          value:
+            matchLabels: { app.kubernetes.io/name: knoggin, app.kubernetes.io/instance: knoggin }
+            matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [user, isolation-probe] }]
+      - equal: { path: spec.policyTypes, value: [Ingress, Egress] }
+      - equal:
+          path: spec.ingress
+          value: &routerOn8443
+            - from:
+                - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: knoggin } }
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: knoggin
+                      app.kubernetes.io/instance: knoggin
+                      app.kubernetes.io/component: router
+              ports: [{ port: 8443, protocol: TCP }]
+      - equal:
+          path: spec.egress
+          value:
+            - to:
+                - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: knoggin } }
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: knoggin
+                      app.kubernetes.io/instance: knoggin
+                      app.kubernetes.io/component: router
+              ports: [{ port: 8443, protocol: TCP }]
+
+  - it: in namespace mode the same fence is the only user policy
+    template: users-networkpolicy.yaml
+    set:
+      installMode: namespace
+    asserts:
+      - equal: { path: metadata.name, value: knoggin-user }
+      - equal: { path: spec.ingress, value: *routerOn8443 }
+
+  - it: routers take 8443 only from fenced pods, and 8080 from anywhere by default
+    template: router-networkpolicy.yaml
+    asserts:
+      - equal: { path: spec.policyTypes, value: [Ingress] }
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: knoggin-users } }
+                  podSelector:
+                    matchLabels: { app.kubernetes.io/name: knoggin, app.kubernetes.io/instance: knoggin }
+                    matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [user, isolation-probe] }]
+              ports: [{ port: 8443, protocol: TCP }]
+            - ports: [{ port: 8080, protocol: TCP }]
+      - notExists: { path: spec.egress }
+
+  - it: routers take 8080 only from router.ingressFrom when it is set, and 9091 from metrics.from
+    template: router-networkpolicy.yaml
+    set:
+      router.ingressFrom: &peer
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress } }
+          podSelector: { matchLabels: { app: controller } }
+      metrics.enabled: true
+      metrics.from: *peer
+    asserts:
+      - equal:
+          path: spec.ingress[1]
+          value:
+            ports: [{ port: 8080, protocol: TCP }]
+            from: *peer
+      - equal:
+          path: spec.ingress[2]
+          value:
+            ports: [{ port: 9091, protocol: TCP }]
+            from: *peer
+
+  - it: restricted router egress allows fenced pods, cluster DNS and the operator's rules
+    template: router-networkpolicy.yaml
+    set:
+      networkPolicy.routerEgress:
+        restrict: true
+        rules: [{ to: [{ ipBlock: { cidr: 10.0.0.0/8 } }], ports: [{ port: 5432, protocol: TCP }] }]
+    asserts:
+      - equal: { path: spec.policyTypes, value: [Ingress, Egress] }
+      - lengthEqual: { path: spec.egress, count: 3 }
+      - equal: { path: "spec.egress[0].ports", value: [{ port: 8443, protocol: TCP }] }
+      - equal: { path: "spec.egress[0].to[0].namespaceSelector", value: { matchLabels: { kubernetes.io/metadata.name: knoggin-users } } }
+      - exists: { path: "spec.egress[0].to[0].podSelector" }
+      - equal: { path: "spec.egress[1].ports", value: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }] }
+      - equal: { path: "spec.egress[1].to[0].namespaceSelector", value: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }
+      - equal: { path: "spec.egress[1].to[0].podSelector", value: { matchLabels: { k8s-app: kube-dns } } }
+      - equal: { path: "spec.egress[2]", value: { to: [{ ipBlock: { cidr: 10.0.0.0/8 } }], ports: [{ port: 5432, protocol: TCP }] } }
+
+  - it: lifecycle pods take no inbound traffic
+    template: lifecycle-networkpolicy.yaml
+    asserts:
+      - equal: { path: spec.policyTypes, value: [Ingress] }
+      - notExists: { path: spec.ingress }
+
+  - it: the internal Service selects every label the user pods' egress names, on 8443 both sides
+    template: internal-service.yaml
+    asserts:
+      - equal:
+          path: spec.selector
+          value: { app.kubernetes.io/name: knoggin, app.kubernetes.io/instance: knoggin, app.kubernetes.io/component: router }
+      - equal: { path: spec.ports, value: [{ name: link, port: 8443, targetPort: 8443, protocol: TCP }] }
+      - equal: { path: spec.type, value: ClusterIP }
+      - notExists: { path: spec.clusterIP }
+      - equal: { path: spec.trafficDistribution, value: PreferClose }
+
+  - it: the routers listen on 8443
+    template: router-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content: { name: link, containerPort: 8443, protocol: TCP }
