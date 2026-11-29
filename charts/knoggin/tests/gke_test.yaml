@@ -11,7 +11,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["config.toml"]
-          pattern: '(?m)^\[keys\]\nprovider = "cloud_kms"\ncloud_kms_key = "projects/proj-example/locations/us-central1/keyRings/knoggin/cryptoKeys/knoggin-master"\n'
+          pattern: '(?m)^\[keys\]\nprovider = "cloud_kms"\ncloud_kms_key = "projects/proj-test/locations/europe-west1/keyRings/knoggin/cryptoKeys/knoggin-master"\n'
       - notMatchRegex:
           path: data["config.toml"]
           pattern: master_key_file|kms_key_id
@@ -20,7 +20,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["config.toml"]
-          pattern: '(?m)^\[storage\]\nprovider = "gcs"\nbucket = "proj-example-knoggin-snapshots"\ncredentials_file = "/run/secrets/knoggin/s3_credentials"\n\n'
+          pattern: '(?m)^\[storage\]\nprovider = "gcs"\nbucket = "proj-test-knoggin-snapshots"\ncredentials_file = "/run/secrets/knoggin/s3_credentials"\n\n'
       - notMatchRegex:
           path: data["config.toml"]
           pattern: '(?m)^(region|force_path_style) ='
@@ -58,7 +58,7 @@ tests:
         template: pre-delete-hook.yaml
       - equal:
           path: "spec.template.spec.initContainers[0].args"
-          value: ["--private-ip", "--auto-iam-authn", "--structured-logs", "--port=5432", "proj-example:us-central1:knoggin"]
+          value: ["--private-ip", "--auto-iam-authn", "--structured-logs", "--port=5432", "proj-test:europe-west1:knoggin"]
         template: router-deployment.yaml
 
   - it: names the service accounts <release>-router and <release>-lifecycle, with their Workload Identity annotations
@@ -67,13 +67,13 @@ tests:
         template: router-serviceaccount.yaml
       - equal:
           path: metadata.annotations
-          value: { iam.gke.io/gcp-service-account: knoggin-router@proj-example.iam.gserviceaccount.com }
+          value: { iam.gke.io/gcp-service-account: knoggin-router@proj-test.iam.gserviceaccount.com }
         template: router-serviceaccount.yaml
       - equal: { path: metadata.name, value: knoggin-lifecycle }
         template: lifecycle-serviceaccount.yaml
       - equal:
           path: metadata.annotations
-          value: { iam.gke.io/gcp-service-account: knoggin-lifecycle@proj-example.iam.gserviceaccount.com }
+          value: { iam.gke.io/gcp-service-account: knoggin-lifecycle@proj-test.iam.gserviceaccount.com }
         template: lifecycle-serviceaccount.yaml
       - equal: { path: automountServiceAccountToken, value: false }
         template: lifecycle-serviceaccount.yaml
