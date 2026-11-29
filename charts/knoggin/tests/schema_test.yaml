@@ -153,3 +153,27 @@ tests:
       router.ingressFrom: [{}]
     asserts:
       - failedTemplate: { errorPattern: "ingressFrom" }
+
+  - it: refuses Cloud KMS with no key
+    set:
+      keys: { provider: cloud_kms, cloudKmsKey: "" }
+    asserts:
+      - failedTemplate: { errorPattern: "cloudKmsKey" }
+
+  - it: refuses a Cloud KMS key version instead of the key
+    set:
+      keys: { provider: cloud_kms, cloudKmsKey: projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1 }
+    asserts:
+      - failedTemplate: { errorPattern: "cloudKmsKey" }
+
+  - it: accepts a Cloud KMS key
+    set:
+      keys: { provider: cloud_kms, cloudKmsKey: projects/p/locations/l/keyRings/r/cryptoKeys/k }
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: refuses an unknown storage provider
+    set:
+      storage.provider: azure
+    asserts:
+      - failedTemplate: { errorPattern: "provider" }

@@ -34,6 +34,10 @@ refuse bucket --set storage.bucket=
 refuse existingSecret --set secrets.existingSecret=
 refuse existingLifecycleSecret --set secrets.existingLifecycleSecret=
 refuse installMode --set installMode=cluster-admin
+refuse cloudKmsKey --set keys.provider=cloud_kms --set keys.cloudKmsKey=
+refuse cloudKmsKey --set keys.provider=cloud_kms \
+    --set keys.cloudKmsKey=projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1
+refuse provider --set storage.provider=azure
 refuse 'installMode "namespace" cannot use users.readNodes: it needs a cluster-wide right' \
     --set installMode=namespace --set users.readNodes=true
 refuse 'installMode "namespace" runs user pods in the release namespace; remove users.namespace.name' \

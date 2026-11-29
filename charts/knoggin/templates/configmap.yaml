@@ -55,18 +55,22 @@ data:
     {{- end }}
 
     [storage]
-    {{- with .Values.storage.provider }}
-    provider = {{ . | quote }}
+    {{- $gcs := eq .Values.storage.provider "gcs" }}
+    {{- if $gcs }}
+    provider = "gcs"
     {{- end }}
     bucket = {{ .Values.storage.bucket | quote }}
-    {{- with .Values.storage.region }}
-    region = {{ . | quote }}
+    {{- if and (not $gcs) .Values.storage.region }}
+    region = {{ .Values.storage.region | quote }}
     {{- end }}
     {{- with .Values.storage.endpointUrl }}
     endpoint_url = {{ . | quote }}
     {{- end }}
+    {{- if not $gcs }}
     force_path_style = {{ .Values.storage.forcePathStyle }}
-    {{- if .Values.storage.credentialsFromSecret }}
+    {{- end }}
+    {{- /* Google Cloud Storage is reached with an HMAC key, always from the Secret. */}}
+    {{- if or $gcs .Values.storage.credentialsFromSecret }}
     credentials_file = "{{ $secrets }}/s3_credentials"
     {{- end }}
     {{- if .Values.storage.routerMayDelete }}

@@ -39,14 +39,16 @@ state:
   postgresLifecycleRole: ""
 
 keys:
-  # key_file, kms or cloud_kms.
+  # key_file, kms (AWS KMS, with kmsKeyId) or cloud_kms (Google Cloud KMS, with
+  # cloudKmsKey: projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>).
   provider: key_file
   kmsKeyId: ""
   cloudKmsKey: ""
 
 storage:
-  # "" for S3 or an S3-compatible store; "gcs" for Google Cloud Storage.
-  provider: ""
+  # s3 for S3 or an S3-compatible store; gcs for Google Cloud Storage, through HMAC keys
+  # in s3_credentials (then region and forcePathStyle do not apply).
+  provider: s3
   bucket: ""
   region: ""
   endpointUrl: ""

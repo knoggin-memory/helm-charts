@@ -248,11 +248,11 @@ tests:
             cert_file = "/run/secrets/knoggin/internal_cert.pem"
             key_file = "/run/secrets/knoggin/internal_key.pem"
 
-  - it: on Google Cloud uses GCS, Cloud KMS and a lifecycle database role, with no bucket credentials
+  - it: on Google Cloud uses GCS through the Secret's HMAC key, Cloud KMS and a lifecycle database role
     set:
       state.postgresLifecycleRole: knoggin_lifecycle
       keys: { provider: cloud_kms, cloudKmsKey: projects/example/locations/us/keyRings/k/cryptoKeys/master }
-      storage: { provider: gcs, credentialsFromSecret: false, routerMayDelete: true }
+      storage: { provider: gcs, region: us-central1, forcePathStyle: true, credentialsFromSecret: false, routerMayDelete: true }
     asserts:
       - equal:
           path: data["config.toml"]
@@ -286,7 +286,7 @@ tests:
             [storage]
             provider = "gcs"
             bucket = "knoggin-snapshots"
-            force_path_style = false
+            credentials_file = "/run/secrets/knoggin/s3_credentials"
             router_may_delete = true
 
             [keys]

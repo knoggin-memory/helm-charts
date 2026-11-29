@@ -153,7 +153,8 @@
           "type": "string"
         },
         "cloudKmsKey": {
-          "type": "string"
+          "type": "string",
+          "description": "projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>: the key, not one of its versions."
         }
       }
     },
@@ -164,7 +165,7 @@
         "provider": {
           "type": "string",
           "enum": [
-            "",
+            "s3",
             "gcs"
           ]
         },
@@ -629,5 +630,40 @@
         "type": "object"
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "keys": {
+            "properties": {
+              "provider": {
+                "const": "cloud_kms"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "then": {
+        "properties": {
+          "keys": {
+            "properties": {
+              "cloudKmsKey": {
+                "pattern": "^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+$"
+              }
+            },
+            "required": [
+              "cloudKmsKey"
+            ]
+          }
+        }
+      }
+    }
+  ]
 }
