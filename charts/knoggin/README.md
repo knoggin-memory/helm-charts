@@ -287,7 +287,8 @@ with `keys.cloudKmsKey`, `storage.provider: gcs`, the Cloud SQL Auth Proxy as a 
 of the routers and the lifecycle job, Workload Identity annotations, and a Gateway.
 Cloud Storage is reached with an HMAC key of each service account, in the
 `s3_credentials` key of each Secret; the module's README gives the commands.
-`ci/gke-values.yaml` shows the values it renders.
+`ci/gke-values.yaml` is a copy of the values it renders in its tests, and the module
+renders this chart with them in its own CI.
 
 ## Per-platform notes
 

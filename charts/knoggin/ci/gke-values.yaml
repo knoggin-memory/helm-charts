@@ -1,106 +1,260 @@
 # SPDX-License-Identifier: Apache-2.0
 # Rendered only: Google Cloud as the Google module installs it with its defaults, user
-# pods under gVisor on nodes they may share.
-image:
-  repository: ghcr.io/knoggin-memory/knoggin
-  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-server:
-  publicUrl: https://memory.example.com
-  # Google's load balancer front ends.
-  trustedProxies: [35.191.0.0/16, 130.211.0.0/22]
-auth:
-  issuer: https://auth.example.com
-  webClientId: knoggin-web
-  adminSubjects: [user_admin]
-  allowedEmailDomains: [example.com]
-state:
-  backend: postgres
-  postgresLifecycleRole: knoggin-lifecycle@proj-example.iam
-keys:
-  provider: cloud_kms
-  cloudKmsKey: projects/proj-example/locations/us-central1/keyRings/knoggin/cryptoKeys/knoggin-master
-storage:
-  provider: gcs
-  bucket: proj-example-knoggin-snapshots
-secrets:
-  existingSecret: knoggin-router
-  existingLifecycleSecret: knoggin-lifecycle
-containers:
-  memoryMib: 1536
-  poolTarget: 2
-  max: 40
-retention:
-  days: 7
-limits:
-  storedBytesPerUser: 268435456
-  storedBytesPerSharedApp: 268435456
-users:
-  namespace:
-    create: true
-    name: knoggin-users
-  runtimeClassName: gvisor
-  cpu:
-    requestMillis: 231
-    limitMillis: 1000
-router:
-  serviceAccount:
-    annotations:
-      iam.gke.io/gcp-service-account: knoggin-router@proj-example.iam.gserviceaccount.com
-  sidecars: [&proxy
+# pods under gVisor on nodes they may share. A copy of the module's
+# tests/golden/chart-values.json, the values it renders in its own tests; the module
+# checks it renders them and that this chart accepts them. Change both together.
+{
+  "auth": {
+    "adminEmails": [],
+    "adminSubjects": [
+      "user_admin"
+    ],
+    "allowedEmailDomains": [
+      "example.com"
+    ],
+    "allowedEmails": [],
+    "issuer": "https://auth.example.com",
+    "webClientId": "knoggin-web"
+  },
+  "containers": {
+    "max": 40,
+    "memoryMib": 1536,
+    "poolTarget": 2
+  },
+  "extraObjects": [
     {
-      name: cloud-sql-proxy,
-      image: "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:e0cbea7b63455c1635d354ef456696d019dd02a5db47bf1994e849823e71ae89",
-      args: ["--private-ip", "--auto-iam-authn", "--structured-logs", "--port=5432", "proj-example:us-central1:knoggin"],
-      securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
-      resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } },
-    }]
-lifecycle:
-  serviceAccount:
-    annotations:
-      iam.gke.io/gcp-service-account: knoggin-lifecycle@proj-example.iam.gserviceaccount.com
-  sidecars: [*proxy]
-httpRoute:
-  enabled: true
-  parentRefs: [{ name: knoggin }]
-  hostnames: [memory.example.com]
-extraObjects:
-  - apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
-    metadata:
-      name: knoggin
-      annotations:
-        networking.gke.io/certmap: knoggin
-    spec:
-      gatewayClassName: gke-l7-global-external-managed
-      listeners:
-        - { name: https, protocol: HTTPS, port: 443 }
-      addresses:
-        - { type: NamedAddress, value: knoggin-public }
-  - apiVersion: networking.gke.io/v1
-    kind: GCPBackendPolicy
-    metadata:
-      name: knoggin-router
-    spec:
-      targetRef: { group: "", kind: Service, name: knoggin-router }
-      default:
-        timeoutSec: 300
-        # Request lines can carry search text.
-        logging: { enabled: false }
-  - apiVersion: networking.gke.io/v1
-    kind: HealthCheckPolicy
-    metadata:
-      name: knoggin-router
-    spec:
-      targetRef: { group: "", kind: Service, name: knoggin-router }
-      default:
-        config:
-          type: HTTP
-          httpHealthCheck: { port: 8080, requestPath: /readyz }
-  - apiVersion: networking.gke.io/v1
-    kind: GCPGatewayPolicy
-    metadata:
-      name: knoggin
-    spec:
-      targetRef: { group: gateway.networking.k8s.io, kind: Gateway, name: knoggin }
-      default:
-        sslPolicy: knoggin
+      "apiVersion": "gateway.networking.k8s.io/v1",
+      "kind": "Gateway",
+      "metadata": {
+        "annotations": {
+          "networking.gke.io/certmap": "knoggin"
+        },
+        "name": "knoggin"
+      },
+      "spec": {
+        "addresses": [
+          {
+            "type": "NamedAddress",
+            "value": "knoggin-public"
+          }
+        ],
+        "gatewayClassName": "gke-l7-global-external-managed",
+        "listeners": [
+          {
+            "name": "https",
+            "port": 443,
+            "protocol": "HTTPS"
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "networking.gke.io/v1",
+      "kind": "GCPBackendPolicy",
+      "metadata": {
+        "name": "knoggin-router"
+      },
+      "spec": {
+        "default": {
+          "logging": {
+            "enabled": false
+          },
+          "timeoutSec": 300
+        },
+        "targetRef": {
+          "group": "",
+          "kind": "Service",
+          "name": "knoggin-router"
+        }
+      }
+    },
+    {
+      "apiVersion": "networking.gke.io/v1",
+      "kind": "HealthCheckPolicy",
+      "metadata": {
+        "name": "knoggin-router"
+      },
+      "spec": {
+        "default": {
+          "config": {
+            "httpHealthCheck": {
+              "port": 8080,
+              "requestPath": "/readyz"
+            },
+            "type": "HTTP"
+          }
+        },
+        "targetRef": {
+          "group": "",
+          "kind": "Service",
+          "name": "knoggin-router"
+        }
+      }
+    },
+    {
+      "apiVersion": "networking.gke.io/v1",
+      "kind": "GCPGatewayPolicy",
+      "metadata": {
+        "name": "knoggin"
+      },
+      "spec": {
+        "default": {
+          "sslPolicy": "knoggin"
+        },
+        "targetRef": {
+          "group": "gateway.networking.k8s.io",
+          "kind": "Gateway",
+          "name": "knoggin"
+        }
+      }
+    }
+  ],
+  "httpRoute": {
+    "enabled": true,
+    "hostnames": [
+      "memory.example.com"
+    ],
+    "parentRefs": [
+      {
+        "name": "knoggin"
+      }
+    ]
+  },
+  "image": {
+    "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "repository": "ghcr.io/knoggin-memory/knoggin"
+  },
+  "keys": {
+    "cloudKmsKey": "projects/proj-test/locations/europe-west1/keyRings/knoggin/cryptoKeys/knoggin-master",
+    "provider": "cloud_kms"
+  },
+  "lifecycle": {
+    "serviceAccount": {
+      "annotations": {
+        "iam.gke.io/gcp-service-account": "knoggin-lifecycle@proj-test.iam.gserviceaccount.com"
+      }
+    },
+    "sidecars": [
+      {
+        "args": [
+          "--private-ip",
+          "--auto-iam-authn",
+          "--structured-logs",
+          "--port=5432",
+          "proj-test:europe-west1:knoggin"
+        ],
+        "image": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:e0cbea7b63455c1635d354ef456696d019dd02a5db47bf1994e849823e71ae89",
+        "name": "cloud-sql-proxy",
+        "resources": {
+          "limits": {
+            "memory": "128Mi"
+          },
+          "requests": {
+            "cpu": "50m",
+            "memory": "64Mi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "storedBytesPerSharedApp": 268435456,
+    "storedBytesPerUser": 268435456
+  },
+  "retention": {
+    "days": 7
+  },
+  "router": {
+    "extraEnv": [
+      {
+        "name": "KNOGGIN_AUTH__OPEN_SIGN_UP",
+        "value": "false"
+      },
+      {
+        "name": "KNOGGIN_CONTAINERS__MAX_PER_USER",
+        "value": "6"
+      },
+      {
+        "name": "KNOGGIN_LIMITS__KEY_MAX_DAYS",
+        "value": "365"
+      }
+    ],
+    "serviceAccount": {
+      "annotations": {
+        "iam.gke.io/gcp-service-account": "knoggin-router@proj-test.iam.gserviceaccount.com"
+      }
+    },
+    "sidecars": [
+      {
+        "args": [
+          "--private-ip",
+          "--auto-iam-authn",
+          "--structured-logs",
+          "--port=5432",
+          "proj-test:europe-west1:knoggin"
+        ],
+        "image": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:e0cbea7b63455c1635d354ef456696d019dd02a5db47bf1994e849823e71ae89",
+        "name": "cloud-sql-proxy",
+        "resources": {
+          "limits": {
+            "memory": "128Mi"
+          },
+          "requests": {
+            "cpu": "50m",
+            "memory": "64Mi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+        }
+      }
+    ]
+  },
+  "secrets": {
+    "existingLifecycleSecret": "knoggin-lifecycle",
+    "existingSecret": "knoggin-router"
+  },
+  "server": {
+    "publicUrl": "https://memory.example.com",
+    "trustedProxies": [
+      "35.191.0.0/16",
+      "130.211.0.0/22"
+    ]
+  },
+  "state": {
+    "backend": "postgres",
+    "postgresLifecycleRole": "knoggin-lifecycle@proj-test.iam"
+  },
+  "storage": {
+    "bucket": "proj-test-knoggin-snapshots",
+    "provider": "gcs"
+  },
+  "users": {
+    "cpu": {
+      "limitMillis": 1000,
+      "requestMillis": 231
+    },
+    "namespace": {
+      "create": true,
+      "name": "knoggin-users"
+    },
+    "runtimeClassName": "gvisor"
+  }
+}
