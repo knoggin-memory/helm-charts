@@ -125,6 +125,22 @@ data:
     max_lifetime_hours = {{ int $c.maxLifetimeHours }}
     start_seconds = {{ int $c.startSeconds }}
 
+    {{- with .Values.retention.days }}
+
+    [retention]
+    days = {{ int . }}
+    {{- end }}
+    {{- if or (ne .Values.limits.storedBytesPerUser nil) (ne .Values.limits.storedBytesPerSharedApp nil) }}
+
+    [limits]
+    {{- if ne .Values.limits.storedBytesPerUser nil }}
+    stored_bytes_per_user = {{ int64 .Values.limits.storedBytesPerUser }}
+    {{- end }}
+    {{- if ne .Values.limits.storedBytesPerSharedApp nil }}
+    stored_bytes_per_shared_app = {{ int64 .Values.limits.storedBytesPerSharedApp }}
+    {{- end }}
+    {{- end }}
+
     [internal]
     router_url = "https://{{ include "knoggin.internalName" . }}.{{ .Release.Namespace }}.svc:8443"
     secret_file = "{{ $secrets }}/internal_secret"

@@ -92,8 +92,8 @@ rm -r out
 
 | Secret | Keys |
 | --- | --- |
-| `secrets.existingSecret` (routers, admin jobs) | `internal_secret`, `internal_cert.pem`, `internal_key.pem`, `web_client_secret`; `master_key` with `keys.provider: key_file`; `postgres_url` and `state_key` with PostgreSQL; `s3_credentials` unless the bucket uses workload identity (always with `storage.provider: gcs`) |
-| `secrets.existingLifecycleSecret` (lifecycle job) | `postgres_url` (the lifecycle login), `state_key`, `s3_credentials` (credentials that may delete; none with workload identity). Never the master key |
+| `secrets.existingSecret` (routers, admin jobs) | `internal_secret`, `internal_cert.pem`, `internal_key.pem`, `web_client_secret`; `master_key` with `keys.provider: key_file`; `postgres_url` and `state_key` with PostgreSQL; `s3_credentials` (the bucket key; with `storage.provider: gcs` always, an HMAC key; otherwise not with workload identity) |
+| `secrets.existingLifecycleSecret` (lifecycle job) | `postgres_url` (the lifecycle login), `state_key`, `s3_credentials` (a key that may delete: with `storage.provider: gcs` always, an HMAC key; otherwise none with workload identity). Never the master key |
 
 Both are mounted read-only at `/run/secrets/knoggin` with mode 0440. Extra keys are
 allowed; a setting that names a file points at `/run/secrets/knoggin/<key>`.
@@ -167,6 +167,8 @@ not rewrite paths: access tokens are bound to that address.
 | `secrets.existingSecret`, `secrets.existingLifecycleSecret` | required | The two Secrets |
 | `containers.memoryMib` | `1536` | Memory of one user pod (request equals limit), 512 to 65536 |
 | `containers.poolTarget`, `containers.max` | `2`, `20` | Warm pods, and the most user pods at once |
+| `retention.days` | Knoggin's default (7) | Days of daily snapshots to keep, 1 to 3650 |
+| `limits.storedBytesPerUser`, `limits.storedBytesPerSharedApp` | Knoggin's default (256 MiB) | The most one user, or one shared app, may store, in bytes; 0 turns a limit off; 1 to 1048575 are refused |
 | `containers.idleSeconds`, `containers.maxLifetimeHours`, `containers.startSeconds` | `600`, `24`, `300` | When a pod parks, when it is replaced, how long it may take to start |
 | `users.namespace.create`, `users.namespace.name` | `true`, empty | Cluster mode: make the users namespace; its name (default `<namespace>-users`) |
 | `users.runtimeClassName` | empty | Empty: the cluster's default runtime. `gvisor` or a Kata class for a stronger wall; the routers refuse to start if it does not exist |

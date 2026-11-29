@@ -38,6 +38,10 @@ refuse cloudKmsKey --set keys.provider=cloud_kms --set keys.cloudKmsKey=
 refuse cloudKmsKey --set keys.provider=cloud_kms \
     --set keys.cloudKmsKey=projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1
 refuse provider --set storage.provider=azure
+refuse cloudKmsKey --set keys.provider=cloud_kms \
+    --set keys.cloudKmsKey=//cloudkms.googleapis.com/projects/p/locations/l/keyRings/r/cryptoKeys/k
+refuse days --set retention.days=0
+refuse storedBytesPerUser --set limits.storedBytesPerUser=1048575
 refuse 'installMode "namespace" cannot use users.readNodes: it needs a cluster-wide right' \
     --set installMode=namespace --set users.readNodes=true
 refuse 'installMode "namespace" runs user pods in the release namespace; remove users.namespace.name' \

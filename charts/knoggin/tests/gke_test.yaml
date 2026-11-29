@@ -162,3 +162,10 @@ tests:
         template: tests/isolation.yaml
       - equal: { path: spec.tolerations, value: [{ key: knoggin.dev/pool, operator: Equal, value: users, effect: NoSchedule }] }
         template: tests/isolation.yaml
+
+  - it: keeps snapshots and bounds storage with the chart's own values
+    template: configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^\[retention\]\ndays = 7\n\n\[limits\]\nstored_bytes_per_user = 268435456\nstored_bytes_per_shared_app = 268435456\n'

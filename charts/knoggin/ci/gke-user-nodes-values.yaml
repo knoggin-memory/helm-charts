@@ -29,6 +29,11 @@ containers:
   memoryMib: 1536
   poolTarget: 2
   max: 40
+retention:
+  days: 7
+limits:
+  storedBytesPerUser: 268435456
+  storedBytesPerSharedApp: 268435456
 users:
   namespace:
     create: true
@@ -53,17 +58,11 @@ router:
       securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
       resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } },
     }]
-  # Settings the chart has no value for.
-  extraEnv: &settings
-    - { name: KNOGGIN_RETENTION__DAYS, value: "7" }
-    - { name: KNOGGIN_LIMITS__STORED_BYTES_PER_USER, value: "268435456" }
-    - { name: KNOGGIN_LIMITS__STORED_BYTES_PER_SHARED_APP, value: "268435456" }
 lifecycle:
   serviceAccount:
     annotations:
       iam.gke.io/gcp-service-account: knoggin-lifecycle@proj-example.iam.gserviceaccount.com
   sidecars: [*proxy]
-  extraEnv: *settings
 httpRoute:
   enabled: true
   parentRefs: [{ name: knoggin }]

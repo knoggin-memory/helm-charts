@@ -243,6 +243,59 @@
         }
       }
     },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Days of daily snapshots to keep, 1 to 3650. Null: Knoggin's default."
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "storedBytesPerUser": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "const": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 1048576
+            }
+          ],
+          "description": "Bytes; 0 turns the limit off; 1 to 1048575 are refused. Null: Knoggin's default."
+        },
+        "storedBytesPerSharedApp": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "const": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 1048576
+            }
+          ],
+          "description": "Bytes; 0 turns the limit off; 1 to 1048575 are refused. Null: Knoggin's default."
+        }
+      }
+    },
     "users": {
       "type": "object",
       "additionalProperties": false,

@@ -74,6 +74,16 @@ containers:
   # A new node may have to start and pull the image first.
   startSeconds: 300
 
+retention:
+  # Days of daily snapshots to keep, 1 to 3650. Null keeps Knoggin's default (7).
+  days: null
+
+limits:
+  # The most one user, and one shared app, may store, in bytes. 0 turns a limit off;
+  # 1 to 1048575 are refused. Null keeps Knoggin's default (256 MiB each).
+  storedBytesPerUser: null
+  storedBytesPerSharedApp: null
+
 users:
   namespace:
     # cluster mode only. With create: false, make the namespace yourself and give it
