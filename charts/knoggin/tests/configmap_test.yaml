@@ -103,6 +103,8 @@ tests:
         hostUsers: false
         readNodes: true
       containers: { memoryMib: 2048, poolTarget: 3, max: 40, idleSeconds: 300, maxLifetimeHours: 12, startSeconds: 600 }
+      retention.days: 30
+      limits: { storedBytesPerUser: 0, storedBytesPerSharedApp: 1073741824 }
     asserts:
       - equal:
           path: data["config.toml"]
@@ -173,6 +175,13 @@ tests:
             idle_seconds = 300
             max_lifetime_hours = 12
             start_seconds = 600
+
+            [retention]
+            days = 30
+
+            [limits]
+            stored_bytes_per_user = 0
+            stored_bytes_per_shared_app = 1073741824
 
             [internal]
             router_url = "https://knoggin-internal.knoggin.svc:8443"
@@ -248,11 +257,11 @@ tests:
             cert_file = "/run/secrets/knoggin/internal_cert.pem"
             key_file = "/run/secrets/knoggin/internal_key.pem"
 
-  - it: on Google Cloud uses GCS, Cloud KMS and a lifecycle database role, with no bucket credentials
+  - it: on Google Cloud uses GCS through the Secret's HMAC key, Cloud KMS and a lifecycle database role
     set:
       state.postgresLifecycleRole: knoggin_lifecycle
       keys: { provider: cloud_kms, cloudKmsKey: projects/example/locations/us/keyRings/k/cryptoKeys/master }
-      storage: { provider: gcs, credentialsFromSecret: false, routerMayDelete: true }
+      storage: { provider: gcs, region: us-central1, forcePathStyle: true, credentialsFromSecret: false, routerMayDelete: true }
     asserts:
       - equal:
           path: data["config.toml"]
@@ -286,7 +295,7 @@ tests:
             [storage]
             provider = "gcs"
             bucket = "knoggin-snapshots"
-            force_path_style = false
+            credentials_file = "/run/secrets/knoggin/s3_credentials"
             router_may_delete = true
 
             [keys]

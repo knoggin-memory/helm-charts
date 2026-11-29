@@ -43,7 +43,8 @@ jobs:
           done
 
   # The rendered chart against the API schemas of each Kubernetes minor it supports.
-  # HTTPRoute is a Gateway API resource, not part of Kubernetes, so it is skipped.
+  # Only kinds that are not part of Kubernetes and have no public schema are skipped, by
+  # name: the Gateway API's Gateway and HTTPRoute, and GKE's three policy kinds.
   render:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -63,6 +64,7 @@ jobs:
         env:
           KUBE: ${{ matrix.kubernetes }}
           # The schemas of yannh/kubernetes-json-schema at a fixed commit.
+          SKIP: HTTPRoute,Gateway,GCPBackendPolicy,HealthCheckPolicy,GCPGatewayPolicy
           SCHEMAS: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/9e1cd3c3b22e6432cbc5615a5a930f8268f14bf1/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
         run: |
           for f in ci/*-values.yaml; do
@@ -73,7 +75,7 @@ jobs:
               echo "::error::$f rendered no objects"
               exit 1
             fi
-            kubeconform -strict -summary -kubernetes-version "$KUBE" -schema-location "$SCHEMAS" -skip HTTPRoute "$RUNNER_TEMP/rendered.yaml"
+            kubeconform -strict -summary -kubernetes-version "$KUBE" -schema-location "$SCHEMAS" -skip "$SKIP" "$RUNNER_TEMP/rendered.yaml"
           done
 
   # helm-unittest suites, and the admission policy's environment name pattern.

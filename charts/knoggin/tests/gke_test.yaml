@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: Apache-2.0
+suite: Google Cloud as the Google module installs it
+values:
+  - ../ci/gke-values.yaml
+release:
+  name: knoggin
+  namespace: knoggin
+tests:
+  - it: opens keys with Cloud KMS and no master key file
+    template: configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^\[keys\]\nprovider = "cloud_kms"\ncloud_kms_key = "projects/proj-example/locations/us-central1/keyRings/knoggin/cryptoKeys/knoggin-master"\n'
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: master_key_file|kms_key_id
+  - it: reaches Cloud Storage with the Secret's HMAC key, with no region or path style
+    template: configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^\[storage\]\nprovider = "gcs"\nbucket = "proj-example-knoggin-snapshots"\ncredentials_file = "/run/secrets/knoggin/s3_credentials"\n\n'
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^(region|force_path_style) ='
+
+  - it: gives the router and the lifecycle job the config and each its own Secret, so both read the HMAC key
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: secrets, secret: { secretName: knoggin-router, defaultMode: 0440 } }
+        template: router-deployment.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: config, configMap: { name: knoggin } }
+        template: router-deployment.yaml
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content: { name: secrets, secret: { secretName: knoggin-lifecycle, defaultMode: 0440 } }
+        template: lifecycle-cronjob.yaml
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.volumes
+          content: { name: config, configMap: { name: knoggin } }
+        template: lifecycle-cronjob.yaml
+
+  - it: runs the database proxy as a native sidecar of the router, the lifecycle job and the admin jobs
+    asserts:
+      - equal: { path: "spec.template.spec.initContainers[0].name", value: cloud-sql-proxy }
+        template: router-deployment.yaml
+      - equal: { path: "spec.template.spec.initContainers[0].restartPolicy", value: Always }
+        template: router-deployment.yaml
+      - equal: { path: "spec.jobTemplate.spec.template.spec.initContainers[0].name", value: cloud-sql-proxy }
+        template: lifecycle-cronjob.yaml
+      - equal: { path: "spec.jobTemplate.spec.template.spec.initContainers[0].restartPolicy", value: Always }
+        template: lifecycle-cronjob.yaml
+      - equal: { path: "spec.template.spec.initContainers[0].restartPolicy", value: Always }
+        template: pre-delete-hook.yaml
+      - equal:
+          path: "spec.template.spec.initContainers[0].args"
+          value: ["--private-ip", "--auto-iam-authn", "--structured-logs", "--port=5432", "proj-example:us-central1:knoggin"]
+        template: router-deployment.yaml
+
+  - it: names the service accounts <release>-router and <release>-lifecycle, with their Workload Identity annotations
+    asserts:
+      - equal: { path: metadata.name, value: knoggin-router }
+        template: router-serviceaccount.yaml
+      - equal:
+          path: metadata.annotations
+          value: { iam.gke.io/gcp-service-account: knoggin-router@proj-example.iam.gserviceaccount.com }
+        template: router-serviceaccount.yaml
+      - equal: { path: metadata.name, value: knoggin-lifecycle }
+        template: lifecycle-serviceaccount.yaml
+      - equal:
+          path: metadata.annotations
+          value: { iam.gke.io/gcp-service-account: knoggin-lifecycle@proj-example.iam.gserviceaccount.com }
+        template: lifecycle-serviceaccount.yaml
+      - equal: { path: automountServiceAccountToken, value: false }
+        template: lifecycle-serviceaccount.yaml
+      - equal: { path: spec.template.spec.serviceAccountName, value: knoggin-router }
+        template: router-deployment.yaml
+      - equal: { path: spec.ports, value: [{ name: http, port: 8080, targetPort: http, protocol: TCP }] }
+        template: router-service.yaml
+
+  - it: renders the Gateway objects as given
+    template: extra-objects.yaml
+    asserts:
+      - hasDocuments: { count: 4 }
+      - equal:
+          path: spec
+          value:
+            gatewayClassName: gke-l7-global-external-managed
+            listeners: [{ name: https, protocol: HTTPS, port: 443 }]
+            addresses: [{ type: NamedAddress, value: knoggin-public }]
+        documentIndex: 0
+      - equal: { path: metadata.annotations, value: { networking.gke.io/certmap: knoggin } }
+        documentIndex: 0
+      - equal:
+          path: spec
+          value:
+            targetRef: { group: "", kind: Service, name: knoggin-router }
+            default: { timeoutSec: 300, logging: { enabled: false } }
+        documentIndex: 1
+      - equal:
+          path: spec.default.config
+          value: { type: HTTP, httpHealthCheck: { port: 8080, requestPath: /readyz } }
+        documentIndex: 2
+      - equal: { path: spec.default.sslPolicy, value: knoggin }
+        documentIndex: 3
+
+  - it: routes the host name to the router Service through the Gateway
+    template: httproute.yaml
+    asserts:
+      - equal: { path: spec.parentRefs, value: [{ name: knoggin }] }
+      - equal: { path: spec.hostnames, value: [memory.example.com] }
+
+  - it: runs user pods under gVisor, with the CPU request Autopilot sets and no placement of their own
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^runtime = "gvisor"\n'
+        template: configmap.yaml
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^cpu_request_millis = 231\ncpu_limit_millis = 1000$'
+        template: configmap.yaml
+      - notMatchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^(node_selector|tolerations) ='
+        template: configmap.yaml
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?runtimeClassName.orValue('') == \"gvisor\""
+            message: "a user pod runs with the runtime class gvisor"
+        template: users-admission-policy.yaml
+        documentIndex: 0
+
+  - it: with nodes of their own, user pods carry the pool's selector and toleration, as objects the policy checks
+    values:
+      - ../ci/gke-user-nodes-values.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^cpu_request_millis = 500\ncpu_limit_millis = 1000\nnode_selector = \["knoggin.dev/pool=users"\]\ntolerations = \["knoggin.dev/pool=users:NoSchedule"\]$'
+        template: configmap.yaml
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?nodeSelector[?\"knoggin.dev/pool\"].orValue('') == \"users\""
+            message: "a user pod's node selector has knoggin.dev/pool=users from users.nodeSelector"
+        template: users-admission-policy.yaml
+        documentIndex: 0
+      - contains:
+          path: spec.validations
+          content:
+            expression: "!variables.userCreate || object.spec.?tolerations.orValue([]).exists(t, (t.?key.orValue('') == \"knoggin.dev/pool\" && t.?operator.orValue('Equal') == \"Equal\" && t.?value.orValue('') == \"users\" && t.?effect.orValue('') == \"NoSchedule\" && !has(t.tolerationSeconds)))"
+            message: "a user pod carries each of users.tolerations"
+        template: users-admission-policy.yaml
+        documentIndex: 0
+      - equal: { path: spec.nodeSelector, value: { knoggin.dev/pool: users } }
+        template: tests/isolation.yaml
+      - equal: { path: spec.tolerations, value: [{ key: knoggin.dev/pool, operator: Equal, value: users, effect: NoSchedule }] }
+        template: tests/isolation.yaml
+
+  - it: keeps snapshots and bounds storage with the chart's own values
+    template: configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: '(?m)^\[retention\]\ndays = 7\n\n\[limits\]\nstored_bytes_per_user = 268435456\nstored_bytes_per_shared_app = 268435456\n'

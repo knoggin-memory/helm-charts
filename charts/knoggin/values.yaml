@@ -39,14 +39,16 @@ state:
   postgresLifecycleRole: ""
 
 keys:
-  # key_file, kms or cloud_kms.
+  # key_file, kms (AWS KMS, with kmsKeyId) or cloud_kms (Google Cloud KMS, with
+  # cloudKmsKey: projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>).
   provider: key_file
   kmsKeyId: ""
   cloudKmsKey: ""
 
 storage:
-  # "" for S3 or an S3-compatible store; "gcs" for Google Cloud Storage.
-  provider: ""
+  # s3 for S3 or an S3-compatible store; gcs for Google Cloud Storage, through HMAC keys
+  # in s3_credentials (then region and forcePathStyle do not apply).
+  provider: s3
   bucket: ""
   region: ""
   endpointUrl: ""
@@ -71,6 +73,16 @@ containers:
   maxLifetimeHours: 24
   # A new node may have to start and pull the image first.
   startSeconds: 300
+
+retention:
+  # Days of daily snapshots to keep, 1 to 3650. Null keeps Knoggin's default (7).
+  days: null
+
+limits:
+  # The most one user, and one shared app, may store, in bytes. 0 turns a limit off;
+  # 1 to 1048575 are refused. Null keeps Knoggin's default (256 MiB each).
+  storedBytesPerUser: null
+  storedBytesPerSharedApp: null
 
 users:
   namespace:

@@ -55,18 +55,22 @@ data:
     {{- end }}
 
     [storage]
-    {{- with .Values.storage.provider }}
-    provider = {{ . | quote }}
+    {{- $gcs := eq .Values.storage.provider "gcs" }}
+    {{- if $gcs }}
+    provider = "gcs"
     {{- end }}
     bucket = {{ .Values.storage.bucket | quote }}
-    {{- with .Values.storage.region }}
-    region = {{ . | quote }}
+    {{- if and (not $gcs) .Values.storage.region }}
+    region = {{ .Values.storage.region | quote }}
     {{- end }}
     {{- with .Values.storage.endpointUrl }}
     endpoint_url = {{ . | quote }}
     {{- end }}
+    {{- if not $gcs }}
     force_path_style = {{ .Values.storage.forcePathStyle }}
-    {{- if .Values.storage.credentialsFromSecret }}
+    {{- end }}
+    {{- /* Google Cloud Storage is reached with an HMAC key, always from the Secret. */}}
+    {{- if or $gcs .Values.storage.credentialsFromSecret }}
     credentials_file = "{{ $secrets }}/s3_credentials"
     {{- end }}
     {{- if .Values.storage.routerMayDelete }}
@@ -120,6 +124,22 @@ data:
     idle_seconds = {{ int $c.idleSeconds }}
     max_lifetime_hours = {{ int $c.maxLifetimeHours }}
     start_seconds = {{ int $c.startSeconds }}
+
+    {{- with .Values.retention.days }}
+
+    [retention]
+    days = {{ int . }}
+    {{- end }}
+    {{- if or (ne .Values.limits.storedBytesPerUser nil) (ne .Values.limits.storedBytesPerSharedApp nil) }}
+
+    [limits]
+    {{- if ne .Values.limits.storedBytesPerUser nil }}
+    stored_bytes_per_user = {{ int64 .Values.limits.storedBytesPerUser }}
+    {{- end }}
+    {{- if ne .Values.limits.storedBytesPerSharedApp nil }}
+    stored_bytes_per_shared_app = {{ int64 .Values.limits.storedBytesPerSharedApp }}
+    {{- end }}
+    {{- end }}
 
     [internal]
     router_url = "https://{{ include "knoggin.internalName" . }}.{{ .Release.Namespace }}.svc:8443"

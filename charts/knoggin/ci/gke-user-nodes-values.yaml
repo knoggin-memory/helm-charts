@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+# Rendered only: Google Cloud as the Google module installs it with user_node_separation,
+# user pods under gVisor on nodes of their own.
+image:
+  repository: ghcr.io/knoggin-memory/knoggin
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+server:
+  publicUrl: https://memory.example.com
+  # Google's load balancer front ends.
+  trustedProxies: [35.191.0.0/16, 130.211.0.0/22]
+auth:
+  issuer: https://auth.example.com
+  webClientId: knoggin-web
+  adminSubjects: [user_admin]
+  allowedEmailDomains: [example.com]
+state:
+  backend: postgres
+  postgresLifecycleRole: knoggin-lifecycle@proj-example.iam
+keys:
+  provider: cloud_kms
+  cloudKmsKey: projects/proj-example/locations/us-central1/keyRings/knoggin/cryptoKeys/knoggin-master
+storage:
+  provider: gcs
+  bucket: proj-example-knoggin-snapshots
+secrets:
+  existingSecret: knoggin-router
+  existingLifecycleSecret: knoggin-lifecycle
+containers:
+  memoryMib: 1536
+  poolTarget: 2
+  max: 40
+retention:
+  days: 7
+limits:
+  storedBytesPerUser: 268435456
+  storedBytesPerSharedApp: 268435456
+users:
+  namespace:
+    create: true
+    name: knoggin-users
+  runtimeClassName: gvisor
+  cpu:
+    requestMillis: 500
+    limitMillis: 1000
+  nodeSelector:
+    knoggin.dev/pool: users
+  tolerations:
+    - { key: knoggin.dev/pool, operator: Equal, value: users, effect: NoSchedule }
+router:
+  serviceAccount:
+    annotations:
+      iam.gke.io/gcp-service-account: knoggin-router@proj-example.iam.gserviceaccount.com
+  sidecars: [&proxy
+    {
+      name: cloud-sql-proxy,
+      image: "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:e0cbea7b63455c1635d354ef456696d019dd02a5db47bf1994e849823e71ae89",
+      args: ["--private-ip", "--auto-iam-authn", "--structured-logs", "--port=5432", "proj-example:us-central1:knoggin"],
+      securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
+      resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } },
+    }]
+lifecycle:
+  serviceAccount:
+    annotations:
+      iam.gke.io/gcp-service-account: knoggin-lifecycle@proj-example.iam.gserviceaccount.com
+  sidecars: [*proxy]
+httpRoute:
+  enabled: true
+  parentRefs: [{ name: knoggin }]
+  hostnames: [memory.example.com]
+extraObjects:
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: Gateway
+    metadata:
+      name: knoggin
+      annotations:
+        networking.gke.io/certmap: knoggin
+    spec:
+      gatewayClassName: gke-l7-global-external-managed
+      listeners:
+        - { name: https, protocol: HTTPS, port: 443 }
+      addresses:
+        - { type: NamedAddress, value: knoggin-public }
+  - apiVersion: networking.gke.io/v1
+    kind: GCPBackendPolicy
+    metadata:
+      name: knoggin-router
+    spec:
+      targetRef: { group: "", kind: Service, name: knoggin-router }
+      default:
+        timeoutSec: 300
+        # Request lines can carry search text.
+        logging: { enabled: false }
+  - apiVersion: networking.gke.io/v1
+    kind: HealthCheckPolicy
+    metadata:
+      name: knoggin-router
+    spec:
+      targetRef: { group: "", kind: Service, name: knoggin-router }
+      default:
+        config:
+          type: HTTP
+          httpHealthCheck: { port: 8080, requestPath: /readyz }
+  - apiVersion: networking.gke.io/v1
+    kind: GCPGatewayPolicy
+    metadata:
+      name: knoggin
+    spec:
+      targetRef: { group: gateway.networking.k8s.io, kind: Gateway, name: knoggin }
+      default:
+        sslPolicy: knoggin

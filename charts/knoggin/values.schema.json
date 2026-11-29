@@ -153,7 +153,8 @@
           "type": "string"
         },
         "cloudKmsKey": {
-          "type": "string"
+          "type": "string",
+          "description": "projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>: the key, not one of its versions."
         }
       }
     },
@@ -164,7 +165,7 @@
         "provider": {
           "type": "string",
           "enum": [
-            "",
+            "s3",
             "gcs"
           ]
         },
@@ -239,6 +240,59 @@
           "type": "integer",
           "minimum": 30,
           "maximum": 1800
+        }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "Days of daily snapshots to keep, 1 to 3650. Null: Knoggin's default."
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "storedBytesPerUser": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "const": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 1048576
+            }
+          ],
+          "description": "Bytes; 0 turns the limit off; 1 to 1048575 are refused. Null: Knoggin's default."
+        },
+        "storedBytesPerSharedApp": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "const": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 1048576
+            }
+          ],
+          "description": "Bytes; 0 turns the limit off; 1 to 1048575 are refused. Null: Knoggin's default."
         }
       }
     },
@@ -629,5 +683,40 @@
         "type": "object"
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "keys": {
+            "properties": {
+              "provider": {
+                "const": "cloud_kms"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "then": {
+        "properties": {
+          "keys": {
+            "properties": {
+              "cloudKmsKey": {
+                "pattern": "^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+$"
+              }
+            },
+            "required": [
+              "cloudKmsKey"
+            ]
+          }
+        }
+      }
+    }
+  ]
 }

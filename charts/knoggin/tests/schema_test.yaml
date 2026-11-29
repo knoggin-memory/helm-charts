@@ -153,3 +153,69 @@ tests:
       router.ingressFrom: [{}]
     asserts:
       - failedTemplate: { errorPattern: "ingressFrom" }
+
+  - it: refuses Cloud KMS with no key
+    set:
+      keys: { provider: cloud_kms, cloudKmsKey: "" }
+    asserts:
+      - failedTemplate: { errorPattern: "cloudKmsKey" }
+
+  - it: refuses a Cloud KMS key version instead of the key
+    set:
+      keys: { provider: cloud_kms, cloudKmsKey: projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1 }
+    asserts:
+      - failedTemplate: { errorPattern: "cloudKmsKey" }
+
+  - it: accepts a Cloud KMS key
+    set:
+      keys: { provider: cloud_kms, cloudKmsKey: projects/p/locations/l/keyRings/r/cryptoKeys/k }
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: refuses an unknown storage provider
+    set:
+      storage.provider: azure
+    asserts:
+      - failedTemplate: { errorPattern: "provider" }
+
+  - it: refuses a Cloud KMS key given as a full resource URL
+    set:
+      keys: { provider: cloud_kms, cloudKmsKey: //cloudkms.googleapis.com/projects/p/locations/l/keyRings/r/cryptoKeys/k }
+    asserts:
+      - failedTemplate: { errorPattern: "cloudKmsKey" }
+
+  - it: refuses retention of 0 days
+    set:
+      retention.days: 0
+    asserts:
+      - failedTemplate: { errorPattern: "days" }
+
+  - it: refuses retention above 3650 days
+    set:
+      retention.days: 3651
+    asserts:
+      - failedTemplate: { errorPattern: "days" }
+
+  - it: refuses a storage allowance of 1 to 1048575 bytes
+    set:
+      limits.storedBytesPerUser: 1048575
+    asserts:
+      - failedTemplate: { errorPattern: "storedBytesPerUser" }
+
+  - it: refuses a shared app allowance of 1 byte
+    set:
+      limits.storedBytesPerSharedApp: 1
+    asserts:
+      - failedTemplate: { errorPattern: "storedBytesPerSharedApp" }
+
+  - it: refuses a negative storage allowance
+    set:
+      limits.storedBytesPerUser: -1
+    asserts:
+      - failedTemplate: { errorPattern: "storedBytesPerUser" }
+
+  - it: accepts a storage allowance of 0 (off) and of 1 MiB
+    set:
+      limits: { storedBytesPerUser: 0, storedBytesPerSharedApp: 1048576 }
+    asserts:
+      - hasDocuments: { count: 1 }
