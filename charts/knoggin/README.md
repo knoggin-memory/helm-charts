@@ -92,7 +92,7 @@ rm -r out
 
 | Secret | Keys |
 | --- | --- |
-| `secrets.existingSecret` (routers, admin jobs) | `internal_secret`, `internal_cert.pem`, `internal_key.pem`, `web_client_secret`; `master_key` with `keys.provider: key_file`; `postgres_url` and `state_key` with PostgreSQL; `s3_credentials` unless the bucket uses workload identity |
+| `secrets.existingSecret` (routers, admin jobs) | `internal_secret`, `internal_cert.pem`, `internal_key.pem`, `web_client_secret`; `master_key` with `keys.provider: key_file`; `postgres_url` and `state_key` with PostgreSQL; `s3_credentials` unless the bucket uses workload identity (always with `storage.provider: gcs`) |
 | `secrets.existingLifecycleSecret` (lifecycle job) | `postgres_url` (the lifecycle login), `state_key`, `s3_credentials` (credentials that may delete; none with workload identity). Never the master key |
 
 Both are mounted read-only at `/run/secrets/knoggin` with mode 0440. Extra keys are
@@ -159,9 +159,9 @@ not rewrite paths: access tokens are bound to that address.
 | `auth.providerName`, `auth.audiences`, `auth.adminSubjects`, `auth.adminEmails`, `auth.allowedEmails`, `auth.allowedEmailDomains` | empty | Sign-in settings |
 | `state.backend` | `postgres` | `postgres` or `dynamodb` (with `state.dynamodbTable`) |
 | `state.postgresLifecycleRole` | empty | A database role for the lifecycle job |
-| `keys.provider` | `key_file` | `key_file`, `kms` (with `keys.kmsKeyId`) or `cloud_kms` (with `keys.cloudKmsKey`) |
+| `keys.provider` | `key_file` | `key_file`, `kms` (with `keys.kmsKeyId`) or `cloud_kms` (with `keys.cloudKmsKey`, `projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>`) |
 | `storage.bucket` | required | The snapshot bucket |
-| `storage.provider`, `storage.region`, `storage.endpointUrl`, `storage.forcePathStyle` | empty, empty, empty, `false` | `gcs` for Google Cloud Storage; the rest for S3-compatible stores |
+| `storage.provider`, `storage.region`, `storage.endpointUrl`, `storage.forcePathStyle` | `s3`, empty, empty, `false` | `s3`, or `gcs` for Google Cloud Storage through an HMAC key in `s3_credentials` (always read from the Secret; region and path style do not apply) |
 | `storage.credentialsFromSecret` | `true` | `false` with workload identity |
 | `storage.routerMayDelete` | `false` | Only for a store that cannot give the routers a write-only credential |
 | `secrets.existingSecret`, `secrets.existingLifecycleSecret` | required | The two Secrets |
@@ -275,6 +275,17 @@ Keep the routers running: the uninstall hook asks every user's pod to park, and 
 pods save their memories through the routers. Then it removes every user pod. A request
 that arrives during the uninstall can lose what it writes after the hook has run. A
 failed hook stops the uninstall. Do not pass `--no-hooks`.
+
+## Google Cloud
+
+The [Google Cloud module](https://github.com/knoggin-memory/terraform-google-knoggin)
+builds a GKE Autopilot cluster, Cloud SQL, a Cloud Storage bucket and the master key in
+Cloud KMS, and installs this chart with values for them: `keys.provider: cloud_kms`
+with `keys.cloudKmsKey`, `storage.provider: gcs`, the Cloud SQL Auth Proxy as a sidecar
+of the routers and the lifecycle job, Workload Identity annotations, and a Gateway.
+Cloud Storage is reached with an HMAC key of each service account, in the
+`s3_credentials` key of each Secret; the module's README gives the commands.
+`ci/gke-values.yaml` shows the values it renders.
 
 ## Per-platform notes
 
