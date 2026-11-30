@@ -42,7 +42,7 @@ with their checksums, are in `scripts/ci-tools.sh`.
 The chart's MAJOR.MINOR follows Knoggin's; its PATCH is the chart's own.
 
 1. Verify the new Knoggin image's signature with the command in the Knoggin README.
-2. `scripts/bump.sh <knoggin version> <image digest>` sets `appVersion`, `image.digest`,
+2. `scripts/bump.sh <knoggin version> <image digest>` sets `appVersion`, `image.digest` (in the values and in `ci/gke-values.yaml`),
    the chart version and its row in the chart README's versions table. Open a pull
    request with the result.
 3. After it merges, the owner pushes the tag `knoggin-<chart version>` and approves the
