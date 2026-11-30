@@ -116,6 +116,7 @@ jobs:
           persist-credentials: false
       - run: scripts/ci-tools.sh helm
       - run: scripts/check-versions.sh
+      - run: scripts/check-bump.sh
       - run: helm package charts/knoggin --destination "$RUNNER_TEMP/dist"
 
   # References to private notes, licence lines, and the shell scripts.

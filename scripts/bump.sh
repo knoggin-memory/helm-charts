@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# Moves the chart to a new Knoggin release: sets appVersion and image.digest, sets the
-# chart version (PATCH + 1 within the same MAJOR.MINOR, X.Y.0 for a new one, or keeps a
+# Moves the chart to a new Knoggin release: sets appVersion and image.digest (also in
+# ci/gke-values.yaml, which the Google module compares with its own copy at the chart's
+# release tag), sets the chart version (PATCH + 1 within the same MAJOR.MINOR, X.Y.0 for a new one, or keeps a
 # version that was never released) and writes its row in the README's versions table.
 # Verify the image's signature first, with the command in the Knoggin README.
 #
@@ -52,7 +53,9 @@ awk -v v="$version" -v row="$row" '
     { print }
 ' README.md > README.md.new
 mv README.md.new README.md
-rm -f Chart.yaml.bak values.yaml.bak
+# The Google module's golden values copy: its digest key, nothing else in the file.
+sed -i.bak -e "s/^\( *\"digest\": *\)\"sha256:[0-9a-f]*\"/\1\"$digest\"/" ci/gke-values.yaml
+rm -f ci/gke-values.yaml.bak Chart.yaml.bak values.yaml.bak
 
 echo "bump: chart $version for Knoggin $knoggin ($digest)"
 ../../scripts/check-versions.sh
