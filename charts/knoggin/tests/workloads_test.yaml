@@ -127,6 +127,70 @@ tests:
               - { name: config, configMap: { name: knoggin } }
               - { name: secrets, secret: { secretName: knoggin, defaultMode: 0440 } }
         template: pre-delete-hook.yaml
+      - equal:
+          path: spec.template.spec
+          value:
+            restartPolicy: Never
+            serviceAccountName: knoggin-router
+            automountServiceAccountToken: true
+            enableServiceLinks: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              fsGroup: 65532
+              seccompProfile: { type: RuntimeDefault }
+            imagePullSecrets: [{ name: reg }]
+            containers:
+              - name: admin
+                image: "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+                imagePullPolicy: IfNotPresent
+                args: [admin, rotate-master-key]
+                env: [{ name: KNOGGIN_A, value: "1" }]
+                securityContext:
+                  privileged: false
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities: { drop: [ALL] }
+                volumeMounts:
+                  - { name: config, mountPath: /etc/knoggin/config.toml, subPath: config.toml, readOnly: true }
+                  - { name: secrets, mountPath: /run/secrets/knoggin, readOnly: true }
+            volumes:
+              - { name: config, configMap: { name: knoggin } }
+              - { name: secrets, secret: { secretName: knoggin, defaultMode: 0440 } }
+        template: admin-job.yaml
+      - equal:
+          path: spec.template.spec
+          value:
+            restartPolicy: Never
+            serviceAccountName: knoggin-router
+            automountServiceAccountToken: true
+            enableServiceLinks: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              fsGroup: 65532
+              seccompProfile: { type: RuntimeDefault }
+            imagePullSecrets: [{ name: reg }]
+            containers:
+              - name: admin
+                image: "ghcr.io/knoggin-memory/knoggin@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+                imagePullPolicy: IfNotPresent
+                args: [admin, retire-before, clear]
+                env: [{ name: KNOGGIN_A, value: "1" }]
+                securityContext:
+                  privileged: false
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities: { drop: [ALL] }
+                volumeMounts:
+                  - { name: config, mountPath: /etc/knoggin/config.toml, subPath: config.toml, readOnly: true }
+                  - { name: secrets, mountPath: /run/secrets/knoggin, readOnly: true }
+            volumes:
+              - { name: config, configMap: { name: knoggin } }
+              - { name: secrets, secret: { secretName: knoggin, defaultMode: 0440 } }
+        template: post-install-hook.yaml
 
   - it: renders sidecars as native sidecars on the router, the lifecycle job and the admin Jobs
     set:
@@ -146,6 +210,8 @@ tests:
         template: admin-job.yaml
       - equal: { path: "spec.template.spec.initContainers[0].restartPolicy", value: Always }
         template: pre-delete-hook.yaml
+      - equal: { path: "spec.template.spec.initContainers[0].restartPolicy", value: Always }
+        template: post-install-hook.yaml
 
   - it: runs the lifecycle job once at a time, without retries
     template: lifecycle-cronjob.yaml
@@ -167,6 +233,21 @@ tests:
       - equal: { path: spec.activeDeadlineSeconds, value: 600 }
       - equal: { path: "spec.template.spec.containers[0].args", value: [admin, retire-before, now, --wait, "300", --stop-all] }
       - equal: { path: spec.template.spec.serviceAccountName, value: knoggin-router }
+
+  - it: after install, clears the uninstall stop left in a kept state database
+    template: post-install-hook.yaml
+    asserts:
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: post-install }
+      - equal: { path: 'metadata.annotations["helm.sh/hook-delete-policy"]', value: "before-hook-creation,hook-succeeded" }
+      - equal: { path: spec.backoffLimit, value: 0 }
+      - equal: { path: spec.activeDeadlineSeconds, value: 600 }
+      - equal: { path: "spec.template.spec.containers[0].args", value: [admin, retire-before, clear] }
+      - equal: { path: metadata.name, value: knoggin-install }
+
+  - it: the install hook is not an upgrade hook
+    template: post-install-hook.yaml
+    asserts:
+      - notMatchRegex: { path: 'metadata.annotations["helm.sh/hook"]', pattern: "upgrade" }
 
   - it: passes extra settings to the router and the lifecycle job
     set:

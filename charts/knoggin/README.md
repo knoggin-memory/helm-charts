@@ -20,7 +20,7 @@ hold each user's memories.
   default-deny policy, a pod quota and an admission policy that pins the user pod shape.
 - **Lifecycle job**: a CronJob, every 10 minutes, that thins snapshots and erases
   deleted stores and users. It uses its own Secret and never the master key.
-- **Hooks and jobs**: an uninstall hook that parks every user first, an optional admin
+- **Hooks and jobs**: an uninstall hook that parks every user first, an install hook that clears the uninstall stop, an optional admin
   Job for commands that need the routers stopped, and a `helm test` probe.
 
 The chart never makes a Secret, a key or a certificate. You make them first (below).
@@ -277,6 +277,11 @@ Keep the routers running: the uninstall hook asks every user's pod to park, and 
 pods save their memories through the routers. Then it removes every user pod. A request
 that arrives during the uninstall can lose what it writes after the hook has run. A
 failed hook stops the uninstall. Do not pass `--no-hooks`.
+
+The uninstall hook also tells the routers to launch no user pods, and that stop is kept in
+the state database, which outlives the release. Installing again over a kept database runs
+a hook that clears the stop (`knoggin admin retire-before clear`), so the new routers launch
+pods. An upgrade leaves the stop alone.
 
 ## Google Cloud
 

@@ -45,6 +45,10 @@ tests:
     template: pre-delete-hook.yaml
     asserts: *workload
 
+  - it: the install hook meets restricted
+    template: post-install-hook.yaml
+    asserts: *workload
+
   - it: the lifecycle pods meet restricted
     template: lifecycle-cronjob.yaml
     asserts:

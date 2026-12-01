@@ -1,0 +1,20 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */}}
+# The uninstall hook stops routers from launching user pods, and the state database
+# outlives the release. Installing again over it removes that stop, so the new routers
+# launch pods. Upgrades leave the stop alone.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "knoggin.fullname" . }}-install
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "knoggin.labels" . | nindent 4 }}
+    app.kubernetes.io/component: admin
+  annotations:
+    helm.sh/hook: post-install
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    {{- include "knoggin.adminPod" (list . (list "admin" "retire-before" "clear")) | nindent 4 }}
