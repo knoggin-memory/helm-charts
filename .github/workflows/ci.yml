@@ -166,17 +166,21 @@ jobs:
           ref: ${{ steps.knoggin.outputs.ref }}
           path: knoggin
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      # A docker-container builder can export a build cache to a directory.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          context: knoggin
-          file: knoggin/deploy/Dockerfile
-          build-args: SKIP_MODEL=1
-          tags: knoggin:test
-          load: true
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          path: /tmp/buildx-cache
+          key: buildx-${{ steps.knoggin.outputs.ref }}
+          restore-keys: buildx-
+      - name: Build the Knoggin image
+        run: |
+          docker buildx create --use --driver docker-container
+          docker buildx build knoggin --file knoggin/deploy/Dockerfile \
+            --build-arg SKIP_MODEL=1 --tag knoggin:test --load \
+            --cache-from type=local,src=/tmp/buildx-cache \
+            --cache-to type=local,dest=/tmp/buildx-cache-new,mode=max
+          rm -rf /tmp/buildx-cache
+          mv /tmp/buildx-cache-new /tmp/buildx-cache
       - run: scripts/ci-tools.sh helm kind kubectl
       # Prints KNOGGIN_KIND_KUBECONFIG and KNOGGIN_KIND_IMAGE.
       - run: scripts/kind-up.sh >> "$GITHUB_ENV"
