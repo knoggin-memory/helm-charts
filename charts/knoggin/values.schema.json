@@ -94,6 +94,9 @@
             "type": "string"
           }
         },
+        "openSignUp": {
+          "type": "boolean"
+        },
         "adminEmails": {
           "type": "array",
           "items": {
@@ -481,6 +484,9 @@
         "schedule": {
           "type": "string",
           "minLength": 1
+        },
+        "suspend": {
+          "type": "boolean"
         },
         "resources": {
           "type": "object",

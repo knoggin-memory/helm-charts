@@ -6,8 +6,10 @@ for AI agents. It is published as a signed OCI chart:
 
 ```sh
 helm install knoggin oci://ghcr.io/knoggin-memory/charts/knoggin --version <version> \
-  -n knoggin --create-namespace -f values.yaml
+  -n knoggin --create-namespace -f values.yaml --wait
 ```
+
+`--wait` makes Helm hold until the routers are up, so the install-only hook runs against running routers.
 
 [`charts/knoggin/README.md`](charts/knoggin/README.md) covers requirements, the two
 install modes, the Secrets to make first, every value, verifying the chart, upgrades,

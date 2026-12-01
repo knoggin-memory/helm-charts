@@ -144,7 +144,7 @@ ingress:
   host: memory.example.com
 ```
 
-The routers refuse to start unless `auth.allowedEmails` or `auth.allowedEmailDomains` lists who may sign in; `auth.adminSubjects` does not count.
+The routers refuse to start unless `auth.allowedEmails` or `auth.allowedEmailDomains` lists who may sign in, or `auth.openSignUp: true` lets anyone with an account at the sign-in provider in; `auth.adminSubjects` does not count.
 
 `server.publicUrl` must be the exact address people use, and the Ingress or route must
 not rewrite paths: access tokens are bound to that address.
@@ -162,6 +162,7 @@ not rewrite paths: access tokens are bound to that address.
 | `server.trustedProxies` | `[]` | CIDRs of the proxy that sets `X-Forwarded-For` |
 | `auth.issuer`, `auth.webClientId` | required | The sign-in provider and the web app's client ID |
 | `auth.providerName`, `auth.audiences`, `auth.adminSubjects`, `auth.adminEmails`, `auth.allowedEmails`, `auth.allowedEmailDomains` | empty | Sign-in settings |
+| `auth.openSignUp` | `false` | Let anyone with an account at the sign-in provider in, instead of an allow-list |
 | `state.backend` | `postgres` | `postgres` or `dynamodb` (with `state.dynamodbTable`) |
 | `state.postgresLifecycleRole` | empty | A database role for the lifecycle job |
 | `keys.provider` | `key_file` | `key_file`, `kms` (with `keys.kmsKeyId`) or `cloud_kms` (with `keys.cloudKmsKey`, `projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>`) |
@@ -188,6 +189,7 @@ not rewrite paths: access tokens are bound to that address.
 | `router.ingressFrom` | `[]` | NetworkPolicy peers that may reach port 8080; empty: anywhere |
 | `router.extraEnv`, `lifecycle.extraEnv` | `[]` | Any other Knoggin setting, as `KNOGGIN_<SECTION>__<KEY>` name/value pairs |
 | `lifecycle.schedule`, `lifecycle.resources` | `*/10 * * * *` | The lifecycle job |
+| `lifecycle.suspend` | `false` | Pauses the lifecycle job (sets the CronJob's `spec.suspend`). Set it here: a GitOps tool reverts a `kubectl patch` |
 | `ingress.*`, `httpRoute.*` | off | An Ingress or a Gateway API HTTPRoute to the routers, path `/`, no rewrites |
 | `metrics.enabled`, `metrics.from` | `false`, `[]` | Prometheus text on port 9091. It has no sign-in, so `from` (the peers that may scrape) is required |
 | `networkPolicy.routerEgress.restrict`, `networkPolicy.routerEgress.rules` | `false`, `[]` | Router egress is open by default. With `restrict: true` only user pods, cluster DNS and the egress rules in `rules` are allowed; they must cover the cluster API, the database, the bucket, the key service and the sign-in provider |

@@ -217,12 +217,20 @@ tests:
     template: lifecycle-cronjob.yaml
     asserts:
       - equal: { path: spec.schedule, value: "*/10 * * * *" }
+      - equal: { path: spec.suspend, value: false }
       - equal: { path: spec.concurrencyPolicy, value: Forbid }
       - equal: { path: spec.startingDeadlineSeconds, value: 300 }
       - equal: { path: spec.jobTemplate.spec.backoffLimit, value: 0 }
       - equal: { path: spec.jobTemplate.spec.ttlSecondsAfterFinished, value: 3600 }
       - equal: { path: "spec.jobTemplate.spec.template.spec.containers[0].args", value: [lifecycle] }
       - equal: { path: spec.jobTemplate.spec.template.spec.serviceAccountName, value: knoggin-lifecycle }
+
+  - it: pauses the lifecycle job from values
+    template: lifecycle-cronjob.yaml
+    set:
+      lifecycle.suspend: true
+    asserts:
+      - equal: { path: spec.suspend, value: true }
 
   - it: before uninstall, parks every user and removes every user pod
     template: pre-delete-hook.yaml

@@ -30,6 +30,8 @@ auth:
   adminEmails: []
   allowedEmails: []
   allowedEmailDomains: []
+  # Let anyone with an account at the sign-in provider in, instead of an allow-list.
+  openSignUp: false
 
 state:
   # postgres or dynamodb.
@@ -132,6 +134,8 @@ router:
 
 lifecycle:
   schedule: "*/10 * * * *"
+  # Pause the lifecycle job (the CronJob's spec.suspend).
+  suspend: false
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
