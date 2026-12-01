@@ -213,7 +213,7 @@ jobs:
               create job lifecycle-check --from=cronjob/knoggin-lifecycle
             k -n "$ns" wait --for=condition=complete job/lifecycle-check --timeout=300s
             h uninstall knoggin --wait --timeout 10m
-            left=$(k -n "$users" get pods -l app.kubernetes.io/component=user -o name 2>/dev/null || true)
+            left=$(k -n "$users" get pods -l app.kubernetes.io/component=user -o name)
             if [ -n "$left" ]; then
               echo "::error::user pods left after the uninstall in $mode mode: $left"
               exit 1
