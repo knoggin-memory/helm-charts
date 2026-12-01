@@ -1,27 +1,37 @@
 # SPDX-License-Identifier: Apache-2.0
-# One-namespace mode on the local test cluster. The kind job sets image.digest to the
-# image it builds.
+# One-namespace mode on the local test cluster (the kind job), installed by a user with
+# only the admin role in its namespace. The job sets image.repository
+# and image.digest to the image it built and pushed to the cluster's registry. The
+# stand-ins (deps.yaml) and the Secrets (setup.sh) come first; test mode lets the
+# routers use the test sign-in service over plain http.
 installMode: namespace
 image:
-  repository: ghcr.io/knoggin-memory/knoggin
+  repository: localhost:5001/knoggin
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 server:
-  publicUrl: https://knoggin.test
+  publicUrl: http://127.0.0.1:18080
 auth:
-  issuer: https://signin.test
+  issuer: http://test-issuer.knoggin-deps.svc:9000
+  providerName: Test issuer
   webClientId: knoggin-web
-  adminEmails: [admin@knoggin.test]
+  adminEmails: [admin@test.example]
+  allowedEmailDomains: [test.example]
 storage:
   bucket: knoggin
   region: us-east-1
   endpointUrl: http://object-store.knoggin-deps.svc:8333
   forcePathStyle: true
+  # The stand-in cannot give the routers a key that writes but cannot delete.
+  routerMayDelete: true
 secrets:
   existingSecret: knoggin
   existingLifecycleSecret: knoggin-lifecycle
 containers:
   memoryMib: 1024
   poolTarget: 1
-  max: 4
+  max: 3
+  idleSeconds: 5
 router:
   replicas: 1
+  extraEnv:
+    - { name: KNOGGIN_TEST_MODE, value: "1" }
