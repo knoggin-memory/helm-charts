@@ -102,9 +102,11 @@ allowed; a setting that names a file points at `/run/secrets/knoggin/<key>`.
 
 ```sh
 helm install knoggin oci://ghcr.io/knoggin-memory/charts/knoggin --version <version> \
-  -n knoggin --create-namespace -f values.yaml
+  -n knoggin --create-namespace -f values.yaml --wait
 helm test knoggin -n knoggin
 ```
+
+`--wait` makes Helm hold until the routers are up, so the install-only hook runs against running routers.
 
 With `users.namespace.create: false`, make the users namespace yourself first and give
 it the three Pod Security labels shown below.
@@ -130,6 +132,7 @@ auth:
   issuer: https://auth.example.com
   webClientId: <client id>
   adminSubjects: [<your subject>]
+  allowedEmailDomains: [example.com]   # or allowedEmails: [<address>]
 storage:
   bucket: <bucket>
   region: <region>
@@ -140,6 +143,8 @@ ingress:
   enabled: true
   host: memory.example.com
 ```
+
+The routers refuse to start unless `auth.allowedEmails` or `auth.allowedEmailDomains` lists who may sign in; `auth.adminSubjects` does not count.
 
 `server.publicUrl` must be the exact address people use, and the Ingress or route must
 not rewrite paths: access tokens are bound to that address.
@@ -165,7 +170,7 @@ not rewrite paths: access tokens are bound to that address.
 | `storage.credentialsFromSecret` | `true` | `false` with workload identity |
 | `storage.routerMayDelete` | `false` | Only for a store that cannot give the routers a write-only credential |
 | `secrets.existingSecret`, `secrets.existingLifecycleSecret` | required | The two Secrets |
-| `containers.memoryMib` | `1536` | Memory of one user pod (request equals limit), 512 to 65536 |
+| `containers.memoryMib` | `1536` | Memory of one user pod (request equals limit), 1024 to 65536 |
 | `containers.poolTarget`, `containers.max` | `2`, `20` | Warm pods, and the most user pods at once |
 | `retention.days` | Knoggin's default (7) | Days of daily snapshots to keep, 1 to 3650 |
 | `limits.storedBytesPerUser`, `limits.storedBytesPerSharedApp` | Knoggin's default (256 MiB) | The most one user, or one shared app, may store, in bytes; 0 turns a limit off; 1 to 1048575 are refused |
