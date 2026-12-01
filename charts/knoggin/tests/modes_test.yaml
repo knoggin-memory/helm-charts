@@ -108,6 +108,7 @@ tests:
       - users-networkpolicy.yaml
       - admin-job.yaml
       - pre-delete-hook.yaml
+      - post-install-hook.yaml
       - tests/isolation.yaml
     asserts:
       - equal: { path: metadata.namespace, value: knoggin }
@@ -154,6 +155,8 @@ tests:
         template: admin-job.yaml
       - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
         template: pre-delete-hook.yaml
+      - matchRegex: { path: metadata.name, pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }
+        template: post-install-hook.yaml
       - matchRegex: { path: metadata.name, pattern: "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" }
         template: router-service.yaml
       - matchRegex: { path: metadata.name, pattern: "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" }
