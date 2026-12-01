@@ -442,3 +442,11 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "users.nodeSelector: kubernetes.io/hostname would pick one node or a node role"
+
+  - it: opens sign-up only when asked
+    set:
+      auth.openSignUp: true
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'allowed_email_domains = \[\]\nopen_sign_up = true\n'

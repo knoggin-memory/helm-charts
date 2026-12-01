@@ -11,6 +11,7 @@ metadata:
     app.kubernetes.io/component: lifecycle
 spec:
   schedule: {{ .Values.lifecycle.schedule | quote }}
+  suspend: {{ .Values.lifecycle.suspend }}
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300
   jobTemplate:
