@@ -217,7 +217,7 @@
       "properties": {
         "memoryMib": {
           "type": "integer",
-          "minimum": 512,
+          "minimum": 1024,
           "maximum": 65536
         },
         "poolTarget": {

@@ -132,7 +132,7 @@ tests:
 
   - it: refuses a memory size outside what the launcher accepts
     set:
-      containers.memoryMib: 256
+      containers.memoryMib: 512
     asserts:
       - failedTemplate: { errorPattern: "memoryMib" }
 
