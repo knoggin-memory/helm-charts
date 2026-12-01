@@ -129,7 +129,7 @@ jobs:
           persist-credentials: false
       - run: scripts/ci-tools.sh shellcheck
       - run: scripts/scan.sh
-      - run: shellcheck scripts/*.sh
+      - run: shellcheck scripts/*.sh charts/knoggin/ci/*.sh
 
   workflows:
     runs-on: ubuntu-24.04
@@ -145,6 +145,89 @@ jobs:
       - run: zizmor --format=github .github
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Both install modes on a kind cluster with Calico, with the Knoggin image built from the
+  # commit in ci/knoggin.ref: install, a user pod running, helm test, one lifecycle run,
+  # uninstall, no user pod left. The namespace mode installs with a kubeconfig whose user
+  # has only the admin role in its namespace, after the cluster mode's uninstall, over the
+  # same database.
+  kind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: knoggin
+        run: echo "ref=$(cat charts/knoggin/ci/knoggin.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: knoggin-memory/knoggin
+          ref: ${{ steps.knoggin.outputs.ref }}
+          path: knoggin
+          persist-credentials: false
+      # A docker-container builder can export a build cache to a directory.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: /tmp/buildx-cache
+          key: buildx-${{ steps.knoggin.outputs.ref }}
+          restore-keys: buildx-
+      - name: Build the Knoggin image
+        run: |
+          docker buildx create --use --driver docker-container
+          docker buildx build knoggin --file knoggin/deploy/Dockerfile \
+            --build-arg SKIP_MODEL=1 --tag knoggin:test --load \
+            --cache-from type=local,src=/tmp/buildx-cache \
+            --cache-to type=local,dest=/tmp/buildx-cache-new,mode=max
+          rm -rf /tmp/buildx-cache
+          mv /tmp/buildx-cache-new /tmp/buildx-cache
+      - run: scripts/ci-tools.sh helm kind kubectl
+      # Prints KNOGGIN_KIND_KUBECONFIG and KNOGGIN_KIND_IMAGE.
+      - run: scripts/kind-up.sh >> "$GITHUB_ENV"
+      # Prints KNOGGIN_NAMESPACE_KUBECONFIG.
+      - run: charts/knoggin/ci/setup.sh knoggin knoggin-ns >> "$GITHUB_ENV"
+      - name: Install, test and uninstall each mode
+        run: |
+          k() { kubectl --kubeconfig "$KNOGGIN_KIND_KUBECONFIG" --context kind-knoggin-test "$@"; }
+          for mode in cluster namespace; do
+            if [ "$mode" = cluster ]; then
+              ns=knoggin users=knoggin-users config=$KNOGGIN_KIND_KUBECONFIG
+            else
+              ns=knoggin-ns users=knoggin-ns config=$KNOGGIN_NAMESPACE_KUBECONFIG
+            fi
+            h() { helm --kubeconfig "$config" --kube-context kind-knoggin-test -n "$ns" "$@"; }
+            echo "== $mode mode"
+            h install knoggin charts/knoggin -f "charts/knoggin/ci/$mode-values.yaml" \
+              --set "image.repository=${KNOGGIN_KIND_IMAGE%@*}" --set "image.digest=${KNOGGIN_KIND_IMAGE#*@}" \
+              --wait --timeout 10m
+            k -n "$ns" rollout status deployment/knoggin-router --timeout=300s
+            tries=0
+            until k -n "$users" get pods -l app.kubernetes.io/component=user \
+                -o jsonpath='{.items[*].status.phase}' | grep -qw Running; do
+              tries=$((tries + 1))
+              if [ "$tries" -ge 100 ]; then
+                echo "::error::no user pod is running in $mode mode"
+                k -n "$ns" logs deployment/knoggin-router --tail=100 || true
+                exit 1
+              fi
+              sleep 3
+            done
+            h test knoggin --timeout 5m
+            kubectl --kubeconfig "$config" --context kind-knoggin-test -n "$ns" \
+              create job lifecycle-check --from=cronjob/knoggin-lifecycle
+            k -n "$ns" wait --for=condition=complete job/lifecycle-check --timeout=300s
+            h uninstall knoggin --wait --timeout 10m
+            left=$(k -n "$users" get pods -l app.kubernetes.io/component=user -o name)
+            if [ -n "$left" ]; then
+              echo "::error::user pods left after the uninstall in $mode mode: $left"
+              exit 1
+            fi
+          done
+      - name: State of the cluster
+        if: failure()
+        run: |
+          kubectl --kubeconfig "$KNOGGIN_KIND_KUBECONFIG" --context kind-knoggin-test get pods -A -o wide || true
+          kubectl --kubeconfig "$KNOGGIN_KIND_KUBECONFIG" --context kind-knoggin-test get events -A --sort-by=.lastTimestamp | tail -80 || true
 
   # Every commit of a pull request is signed off.
   sign-off:
@@ -179,7 +262,7 @@ jobs:
   # push. Add new jobs to `needs`.
   ci-ok:
     if: always()
-    needs: [lint, render, unit, schema, versions, scan, workflows, sign-off]
+    needs: [lint, render, unit, schema, versions, scan, workflows, kind, sign-off]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

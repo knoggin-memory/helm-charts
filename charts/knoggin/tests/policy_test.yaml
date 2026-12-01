@@ -138,12 +138,12 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).sign() == 1 && quantity(c.resources.limits['memory']).compareTo(quantity(\"1536Mi\")) <= 0)"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).isGreaterThan(quantity('0')) && quantity(c.resources.limits['memory']).compareTo(quantity(\"1536Mi\")) <= 0)"
             message: "a user pod's memory request equals its limit, which is above 0 and at most 1536Mi"
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).sign() == 1 && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1000m\")) <= 0)"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).isGreaterThan(quantity('0')) && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1000m\")) <= 0)"
             message: "a user pod has a CPU limit above 0 and at most 1000m"
       - contains:
           path: spec.validations
@@ -315,12 +315,12 @@ tests:
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).sign() == 1 && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1500m\")) <= 0)"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).isGreaterThan(quantity('0')) && quantity(c.resources.limits['cpu']).compareTo(quantity(\"1500m\")) <= 0)"
             message: "a user pod has a CPU limit above 0 and at most 1500m"
       - contains:
           path: spec.validations
           content:
-            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).sign() == 1 && quantity(c.resources.limits['memory']).compareTo(quantity(\"2048Mi\")) <= 0)"
+            expression: "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).isGreaterThan(quantity('0')) && quantity(c.resources.limits['memory']).compareTo(quantity(\"2048Mi\")) <= 0)"
             message: "a user pod's memory request equals its limit, which is above 0 and at most 2048Mi"
 
   - it: allows only configured tolerations, the timed defaults, and tolerations of the pod's own node selector
@@ -357,7 +357,7 @@ tests:
     asserts:
       - contains:
           path: spec.variables
-          content: { name: status, expression: "request.subResource == 'status'" }
+          content: { name: status, expression: "request.?subResource.orValue('') == 'status'" }
       - contains:
           path: spec.validations
           content:

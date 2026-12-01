@@ -5,7 +5,7 @@
 # against its SHA-256, and puts that folder on the job's PATH. Linux x86-64 only.
 #
 # Usage: scripts/ci-tools.sh <tool>...   (helm, helm3, unittest, kubeconform, cosign,
-#                                          actionlint, zizmor, shellcheck)
+#                                          actionlint, zizmor, shellcheck, kind, kubectl)
 set -eu
 
 bin="${RUNNER_TEMP:-$PWD/.tools}/bin"
@@ -55,6 +55,14 @@ for tool in "$@"; do
             f=$(fetch https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz \
                 b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6)
             tar -xzf "$f" -C "$tmp" shellcheck-v0.11.0/shellcheck && mv "$tmp/shellcheck-v0.11.0/shellcheck" "$bin/shellcheck" ;;
+        (kind)
+            f=$(fetch https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 \
+                aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d)
+            install -m 0755 "$f" "$bin/kind" ;;
+        (kubectl)
+            f=$(fetch https://dl.k8s.io/release/v1.37.2/bin/linux/amd64/kubectl \
+                c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4)
+            install -m 0755 "$f" "$bin/kubectl" ;;
         (*) echo "ci-tools: unknown tool $tool" >&2; exit 2 ;;
     esac
 done

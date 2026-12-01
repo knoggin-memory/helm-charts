@@ -22,12 +22,24 @@ scripts/check-schema.sh       # values the chart must refuse
 scripts/check-policy-env.sh   # the admission policy's environment name pattern
 scripts/check-versions.sh     # the version rules
 scripts/scan.sh               # no private references; licence lines
-shellcheck scripts/*.sh       # shellcheck 0.11.0, as CI pins it
+shellcheck scripts/*.sh charts/knoggin/ci/*.sh   # shellcheck 0.11.0, as CI pins it
 ```
 
 CI also checks the rendered chart against the API schemas of each supported Kubernetes
 minor with kubeconform, and the workflows with actionlint and zizmor. The tools CI uses,
 with their checksums, are in `scripts/ci-tools.sh`.
+
+The `kind` job installs the chart in both modes on a local cluster. To run it yourself,
+with Docker, kind, kubectl and helm, build `knoggin:test` from a Knoggin checkout at the
+commit in `charts/knoggin/ci/knoggin.ref`
+(`docker build -f deploy/Dockerfile --build-arg SKIP_MODEL=1 -t knoggin:test .`), then:
+
+```sh
+eval "$(scripts/kind-up.sh | sed 's/^/export /')"
+eval "$(charts/knoggin/ci/setup.sh knoggin knoggin-ns | sed 's/^/export /')"
+# then the steps of the kind job in .github/workflows/ci.yml
+scripts/kind-down.sh
+```
 
 ## Rules for changes
 

@@ -38,7 +38,7 @@ spec:
     - name: create
       expression: "request.operation == 'CREATE'"
     - name: status
-      expression: "request.subResource == 'status'"
+      expression: "request.?subResource.orValue('') == 'status'"
     - name: user
       expression: "object.metadata.?labels[?'app.kubernetes.io/component'].orValue('') == 'user'"
     - name: userCreate
@@ -100,10 +100,10 @@ spec:
     - expression: "!variables.userCreate || object.spec.containers.all(c, c.?securityContext.?privileged.orValue(true) == false && c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false && c.?securityContext.?readOnlyRootFilesystem.orValue(false) == true && c.?securityContext.?capabilities.?drop.orValue([]) == ['ALL'] && size(c.?securityContext.?capabilities.?add.orValue([])) == 0)"
       message: "a user pod's container is unprivileged, cannot gain privileges, has a read-only root, and drops every capability"
     # A zero request or limit means no bound at all, so both must be above zero.
-    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).sign() == 1 && quantity(c.resources.limits['memory']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dMi" (int .Values.containers.memoryMib))) | quote }}
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?requests[?'memory'].hasValue() && c.?resources.?limits[?'memory'].hasValue() && quantity(c.resources.requests['memory']).compareTo(quantity(c.resources.limits['memory'])) == 0 && quantity(c.resources.limits['memory']).isGreaterThan(quantity('0')) && quantity(c.resources.limits['memory']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dMi" (int .Values.containers.memoryMib))) | quote }}
       message: {{ printf "a user pod's memory request equals its limit, which is above 0 and at most %dMi" (int .Values.containers.memoryMib) | quote }}
     # At most, not equal: some clusters (GKE Autopilot) lower the limit to the request.
-    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).sign() == 1 && quantity(c.resources.limits['cpu']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
+    - expression: {{ printf "!variables.userCreate || object.spec.containers.all(c, c.?resources.?limits[?'cpu'].hasValue() && quantity(c.resources.limits['cpu']).isGreaterThan(quantity('0')) && quantity(c.resources.limits['cpu']).compareTo(quantity(%s)) <= 0)" (quote (printf "%dm" (int $u.cpu.limitMillis))) | quote }}
       message: {{ printf "a user pod has a CPU limit above 0 and at most %dm" (int $u.cpu.limitMillis) | quote }}
     # Where user pods run comes from the chart. The cluster may add node selector entries
     # of its own (a RuntimeClass, GKE Autopilot), with a matching toleration for each, so
